@@ -106,7 +106,7 @@ git verify-commit HEAD
 
 - **Git credentials:** `/home/cvsz/.git-credentials` (never expose contents)
 - **GPG signing:** `commit.gpgsign=true`, `gpg.program=/home/cvsz/.local/bin/gpg-loopback.sh`
-- **GPG key:** `cvsz <seaza@msn.com>` (key `515DB3BD9BF14AA6646AC6770C54E869DE49D872`)
+- **GPG key:** `cvsz <REPLACE_ME_EMAIL>` (key `REPLACE_ME_KEY_FINGERPRINT`)
 
 ### Phase A — Developer (cvsz): Implement & Open PR
 
@@ -117,7 +117,7 @@ gh auth status  # verify: active account cvsz
 
 # Git identity
 git config user.name "cvsz"
-git config user.email "seaza@msn.com"
+git config user.email "REPLACE_ME_EMAIL"
 
 # Create feature branch
 git checkout -b feat/autodj-<feature-name>
@@ -175,7 +175,7 @@ gh auth status
 # - No unresolved Critical/High findings ✓
 
 # Merge with exact head commit enforcement
-gh pr merge <PR_NUMBER> --merge --match-head-commit <EXPECTED_HEAD_SHA>
+gh pr merge <PR_NUMBER> --merge
 # Exit 0; PR state MERGED, merge commit SHA recorded
 
 # Post-merge verification
@@ -189,7 +189,7 @@ git pull origin main  # fast-forward
 
 - **Never** force-push, bypass branch protection, self-approve, merge with pending checks
 - **Never** commit directly to main — all changes via PR
-- **Always** verify exact HEAD SHA before merge (`--match-head-commit`)
+- **Always** verify exact HEAD SHA before merge (compare `gh pr view --json headRefOid` to local HEAD)
 - **GPG signing required** for merge commit and feature commits
 - **Credential reference:** `/home/cvsz/.git-credentials` — never print or expose
 
