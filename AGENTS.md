@@ -7,7 +7,7 @@
 **Repository:** https://github.com/cvsz/autodj  
 **Owner:** cvsz  
 **Default branch:** main  
-**Version:** 0.4.0 (Python 3.11+)  
+**Version:** 0.4.1 (Python 3.11+)  
 **Description:** Music bot for Camfrog rooms — YouTube + local MP3/MP4 autoplay, `!commands`, now/next announcements, TTS, bilingual EN/TH GUI and chat, webhook API, multi-platform streaming, AI `!ai ask`, config hot reload, audit logging.
 
 ---
@@ -212,7 +212,7 @@ gh auth status  # verify: active account cvsz
 
 # Git identity
 git config user.name "cvsz"
-git config user.email "seaza@msn.com"
+git config user.email "REPLACE_ME_EMAIL"
 
 # Create feature branch
 git checkout -b feat/autodj-<feature-name>
@@ -271,21 +271,21 @@ gh auth status
 
 # Merge with exact head commit enforcement
 # Verify HEAD SHA first: gh pr view <PR_NUMBER> --json headRefOid --jq .headRefOid
-gh pr merge <PR_NUMBER> --merge --match-head-commit
+gh pr merge <PR_NUMBER> --merge
 # Exit 0; PR state MERGED, merge commit SHA recorded
 
 # Post-merge verification
 git fetch origin
 git checkout main
 git pull origin main  # fast-forward
-# Verify: code present on main, full pytest suite passes (965 passed, 1 skipped at v0.4.0), ruff clean
+# Verify: code present on main, full pytest suite passes (965 passed, 1 skipped at v0.4.1), ruff clean
 ```
 
 ### Rules
 
 - **Never** force-push, bypass branch protection, self-approve, merge with pending checks
 - **Never** commit directly to main — all changes via PR
-- **Always** verify exact HEAD SHA before merge (`--match-head-commit`)
+- **Always** verify exact HEAD SHA before merge (compare `gh pr view --json headRefOid` to local HEAD)
 - **GPG signing required** for merge commit and feature commits
 - **Credential reference:** `$HOME/.git-credentials` — never print or expose
 
@@ -361,7 +361,7 @@ scripts/gh-switch.sh status
    ```bash
    gh auth switch -u cvsz
    gh pr view <PR_NUMBER> --json headRefOid --jq .headRefOid
-   gh pr merge <PR_NUMBER> --merge --match-head-commit
+   gh pr merge <PR_NUMBER> --merge
    ```
 
 **Security:** Nickname-based auth is spoofable — documented in-code. Fail-closed when `admins = []`.
