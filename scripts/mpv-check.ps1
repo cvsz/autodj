@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # Reports whether mpv.exe is available for Windows builds.
 # Warning only (exit 0): the installer's mpv component is optional.
 # Output goes to stdout; the Makefile appends it to the build log.

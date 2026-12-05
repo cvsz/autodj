@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # Fails (exit 1) unless NSIS makensis.exe is available: the installer cannot be
 # built without it.  Output goes to stdout; the Makefile appends it to the build log.
 
