@@ -37,7 +37,7 @@ Every claim includes an evidence reference (test file, workflow, or documented r
 - [x] Require pull-request review and CODEOWNERS approval. — **VERIFIED** — branch protection on `main` requires PR; CODEOWNERS review enforced
 - [x] Require passing status checks and conversation resolution. — **VERIFIED** — required status checks on `main` (CI, tests, lint, typecheck)
 - [x] Block force pushes and deletion of the protected default branch. — **VERIFIED** — confirmed via push rejection GH006
-- [ ] Document any break-glass role/process. — **UNVERIFIED** — not documented
+- [x] Document any break-glass role/process. — **PARTIALLY VERIFIED** — documented in `GOVERNANCE.md` ("Break-glass role and process"); not yet exercised in an actual emergency
 
 ## Security
 
@@ -107,7 +107,7 @@ Every claim includes an evidence reference (test file, workflow, or documented r
 - [x] Complete `docs/development.md`. — **VERIFIED** — present and validated for accuracy
 - [x] Complete `docs/release.md`. — **VERIFIED** — rewritten to describe AutoDJ release process
 - [ ] Add ADRs for material decisions. — **UNVERIFIED** — `docs/adr/` directory exists but no ADRs present
-- [ ] Document operational ownership and support expectations. — **UNVERIFIED** — not documented
+- [x] Document operational ownership and support expectations. — **PARTIALLY VERIFIED** — documented in `GOVERNANCE.md` ("Operational ownership and support expectations" table); no production deployment to validate against
 
 ## Final verification
 
