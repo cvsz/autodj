@@ -259,7 +259,7 @@ status_alert_enabled = true # Alert when Camfrog shows upgrade/payment-required 
 
 # --- Webhook / API Integration -----------------------------------------------
 webhook_enabled = false # Enable HTTP webhook server for external control
-webhook_host = "127.0.0.1" # Host to bind webhook server (use 0.0.0.0 for external access)
+webhook_host = "0.0.0.0" # Host to bind webhook server ("0.0.0.0" = all interfaces; required for WSL2 + Windows host access)
 webhook_port = 8080 # Port for webhook server (1-65535)
 webhook_secret = "" # HMAC secret, >=16 chars (empty = every request rejected). Clients sign "<ts>.<METHOD>.<path>.<body>" + send X-Timestamp/X-Signature
 webhook_rate_limit_per_ip = 60 # Max requests per IP per minute (1-10000)

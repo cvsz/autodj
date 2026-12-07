@@ -491,11 +491,11 @@ auto_update_asset = "zAutoDJ.exe"
 
 ```toml
 webhook_enabled = false                # enable HTTP webhook server for external control
-webhook_host = "127.0.0.1"             # host to bind webhook server (use 0.0.0.0 for external access)
+webhook_host = "0.0.0.0"               # host to bind webhook server ("0.0.0.0" = ทุกอินเตอร์เฟซ; ต้องใช้สำหรับ WSL2 + เข้าถึงจากโฮสต์ Windows)
 webhook_port = 8080                    # port for webhook server
 webhook_secret = ""                    # คีย์ HMAC ยาวอย่างน้อย 16 ตัวอักษร; ว่าง/สั้นเกินไป = ทุกคำขอถูกปฏิเสธด้วย 503
 webhook_rate_limit_per_ip = 60         # max requests per IP per minute
-webhook_cors_origins = ["http://127.0.0.1:8080"]           # CORS allowed origins (e.g. ["https://example.com"]; default ["http://127.0.0.1:8080"])
+webhook_cors_origins = ["*"]           # CORS allowed origins (เช่น ["https://example.com"]; ค่าเริ่มต้น ["*"] = อนุญาตทั้งหมด)
 ```
 
 การลงลายเซ็นคำขอ (ทุกคำขอ):
@@ -510,7 +510,7 @@ ts = str(int(time.time()))
 sig = hmac.new(secret.encode(), f"{ts}.POST./webhook/skip.".encode() + body, hashlib.sha256).hexdigest()
 ```
 
-> **หมายเหตุ:** มีโค้ดเซิร์ฟเวอร์ webhook แล้ว แต่ engine ยังไม่ได้สั่งเริ่มเซิร์ฟเวอร์ตอนรันจริง ตอนนี้ตั้ง `webhook_enabled = true` จึงยังไม่มีผล
+> **หมายเหตุ:** engine เริ่มเซิร์ฟเวอร์ webhook ตอนรันจริงเมื่อ `webhook_enabled = true` (engine.start() รันบนเธรดเดมอนชื่อ "autodj-webhook") การกำหนด `webhook_host = "0.0.0.0"` จะเปิดเซิร์ฟเวอร์บนทุกอินเตอร์เฟซ ให้ตั้ง `webhook_secret` ยาวอย่างน้อย 16 ตัวอักษร (ไม่ถึงจะถูกปฏิเสธ 503) และจำกัด `webhook_cors_origins` หากไม่จำเป็นต้องใช้เครื่องหมายไวลด์การ์ด
 
 ### Config Hot Reload
 

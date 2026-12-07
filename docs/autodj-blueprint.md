@@ -981,11 +981,11 @@ im_viewer_enabled = true
 
 # Webhook / API Integration
 webhook_enabled = false
-webhook_host = "127.0.0.1"
+webhook_host = "0.0.0.0"
 webhook_port = 8080
 webhook_secret = ""  # must be >= 16 chars when webhook_enabled = true
 webhook_rate_limit_per_ip = 60
-webhook_cors_origins = ["http://127.0.0.1:8080"]
+webhook_cors_origins = ["*"]
 
 # Admin (all enabled by default)
 admin_mute_mic = true
