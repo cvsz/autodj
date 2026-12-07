@@ -506,6 +506,8 @@ _RANGES = {
     "yt_network_timeout": (5.0, 300.0),
     "yt_retries": (1, 100),
     "yt_fragment_retries": (1, 100),
+    "webhook_port": (1, 65535),
+    "webhook_rate_limit_per_ip": (1, 10000),
 }
 
 
