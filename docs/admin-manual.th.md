@@ -511,6 +511,8 @@ sig = hmac.new(secret.encode(), f"{ts}.POST./webhook/skip.".encode() + body, has
 ```
 
 > **หมายเหตุ:** engine เริ่มเซิร์ฟเวอร์ webhook ตอนรันจริงเมื่อ `webhook_enabled = true` (engine.start() รันบนเธรดเดมอนชื่อ "autodj-webhook") การกำหนด `webhook_host = "0.0.0.0"` จะเปิดเซิร์ฟเวอร์บนทุกอินเตอร์เฟซ ให้ตั้ง `webhook_secret` ยาวอย่างน้อย 16 ตัวอักษร (ไม่ถึงจะถูกปฏิเสธ 503) และจำกัด `webhook_cors_origins` หากไม่จำเป็นต้องใช้เครื่องหมายไวลด์การ์ด
+>
+> **การเข้าถึงจากโฮสต์ Windows ผ่าน WSL2:** เมื่อรัน AutoDJ ภายใน Ubuntu บน WSL2 เครื่องเสมือนจะมีที่อยู่ IP ของตัวเอง จากโฮสต์ Windows 11 ให้เรียก webhook ที่ `http://<IP-WSL2>:8080/` (ดู IP ด้วยคำสั่ง `wsl hostname -I` จาก PowerShell หรือ `ip addr show eth0 | grep inet` ภายใน Ubuntu) การกำหนด `webhook_host = "0.0.0.0"` (แทนที่จะเป็น `127.0.0.1`/`localhost`) คือสิ่งที่ทำให้เซิร์ฟเวอร์เข้าถึงได้จากโฮสต์ Windows การใช้ `localhost` จะผูกเฉพาะภายใน VM ของ WSL2 เท่านั้น โปรดตั้ง `webhook_secret` ยาวอย่างน้อย 16 ตัวอักษรเสมอ เนื่องจากเซิร์ฟเวอร์ถูกเปิดบนทุกอินเตอร์เฟซ
 
 ### Config Hot Reload
 

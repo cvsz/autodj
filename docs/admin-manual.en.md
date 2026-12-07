@@ -519,6 +519,8 @@ sig = hmac.new(secret.encode(), f"{ts}.POST./webhook/skip.".encode() + body, has
 ```
 
 > **Note:** the webhook server is started by the engine at runtime when `webhook_enabled = true` (engine.start() runs it on a daemon thread named "autodj-webhook"). Binding `webhook_host = "0.0.0.0"` exposes it on all interfaces; keep `webhook_secret` >= 16 chars (fail-closed 503 otherwise) and restrict `webhook_cors_origins` if you do not need wildcard access.
+>
+> **WSL2 + Windows host access:** when AutoDJ runs inside Ubuntu on WSL2, the VM has its own IP address. From the Windows 11 host, reach the webhook at `http://<WSL2-IP>:8080/` (find the IP with `wsl hostname -I` from PowerShell, or `ip addr show eth0 | grep inet` inside Ubuntu). Binding `0.0.0.0` (not `127.0.0.1`/`localhost`) is what makes the server reachable from the Windows host; `localhost` would bind only inside the WSL2 VM. Always set `webhook_secret` (>= 16 chars) since the server is exposed on all interfaces.
 
 ### Config Hot Reload
 
