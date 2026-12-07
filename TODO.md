@@ -12,7 +12,7 @@
 - [x] Task 8: Fix Bug - doctor.py Follows Symlinks
 - [x] Task 9: Fix Bug - doctor.py Substring Match for "uia"
 - [x] Task 10: Fix Bug - discover.py Fragile Regex for Unquoted Values
-- [ ] Task 11: Fix Critical Bug - player.py play_file Never Sets _ipc (covered by Task 3)
+- [x] Task 11: Fix Critical Bug - player.py play_file Never Sets _ipc (covered by Task 3)
 - [x] Task 12: Fix Bug - Broad Exception Catch in _chat_loop
 - [x] Task 13: Implement Incomplete Features - Admin Kick/Ban/Punish/Delete
 - [x] Task 14: Fix Dead Feature - participant_count Referenced But Undefined

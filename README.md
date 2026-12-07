@@ -233,7 +233,7 @@ See [docs/WINDOWS_BUILD.md](docs/WINDOWS_BUILD.md).
 
 Key sections: Identity, Chat, Window Discovery, Audio, Library, Queue Limits, YouTube, Rate Limiting, Auto-reply, IM, Admin Features, Welcome, Mic Greeting, RE Integrations, Webhook, Config Hot Reload, Plugins, JSON Logging, Auto-update, AI, Multi-platform streaming.
 
-Full config reference: `config.example.toml` and [docs/config.example.toml](config.example.toml).
+Full config reference: `config.example.toml` and [docs/config-schema.md](docs/config-schema.md) (schema) / [docs/config.example.toml](config.example.toml) (example).
 
 Environment variables (`.env`, gitignored — shell/tooling only): `AUTODJ_PFX`, `AUTODJ_PFX_PASSWORD`, `AUTODJ_CERT_THUMBPRINT`, `AUTODJ_CACHE_DIR`, `GPG_PASSPHRASE`. The application reads `config.toml` for runtime settings; `.env` is only for shell/tooling variables consumed via `os.environ.get()`.
 
@@ -293,6 +293,7 @@ The skipped test needs a signed exe; it passes 16/16 when one is provided.
 | [docs/admin-manual.th.md](docs/admin-manual.th.md) | Administrator manual (TH) |
 | [docs/user-manual.en.md](docs/user-manual.en.md) | User manual (EN) |
 | [docs/user-manual.th.md](docs/user-manual.th.md) | User manual (TH) |
+| [docs/config-schema.md](docs/config-schema.md) | `config.toml` schema reference (all keys, types, ranges) |
 | [docs/windows-install.md](docs/windows-install.md) | Windows installation |
 | [docs/WINDOWS_BUILD.md](docs/WINDOWS_BUILD.md) | Windows build |
 | [docs/autodj-commands.en.md](docs/autodj-commands.en.md) | Command reference (EN) |
