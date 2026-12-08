@@ -307,7 +307,7 @@ class Config:
 
     # Webhook / API Integration
     webhook_enabled: bool = False  # enable HTTP webhook server for external control
-    webhook_host: str = "127.0.0.1"  # host to bind webhook server
+    webhook_host: str = "0.0.0.0"  # host to bind webhook server ("0.0.0.0" = all interfaces; required for WSL2 + Windows host access)  # noqa: S104 — intentional: WSL2/Windows host needs 0.0.0.0; webhook protected by HMAC secret (>=16 chars, fail-closed 503) + rate limit
     webhook_port: int = 8080  # port for webhook server
     webhook_secret: str = ""  # HMAC secret for webhook signature verification
     webhook_rate_limit_per_ip: int = 60  # max requests per IP per minute
@@ -506,6 +506,8 @@ _RANGES = {
     "yt_network_timeout": (5.0, 300.0),
     "yt_retries": (1, 100),
     "yt_fragment_retries": (1, 100),
+    "webhook_port": (1, 65535),
+    "webhook_rate_limit_per_ip": (1, 10000),
 }
 
 

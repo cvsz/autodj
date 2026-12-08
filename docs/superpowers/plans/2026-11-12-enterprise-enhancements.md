@@ -102,7 +102,7 @@ class WebhookConfig:
     enabled: bool = False
     port: int = 8080
     secret: str = ""  # HMAC secret for signature verification
-    host: str = "127.0.0.1"
+    host: str = "0.0.0.0"  # all interfaces (WSL2 / external access); protected by HMAC secret + rate limit
     rate_limit_per_ip: int = 60  # requests per minute
     cors_origins: list[str] = field(default_factory=lambda: ["*"])
 ```
@@ -113,7 +113,7 @@ Add to `autodj/config.py`:
 webhook_enabled: bool = False
 webhook_port: int = 8080
 webhook_secret: str = ""
-webhook_host: str = "127.0.0.1"
+webhook_host: str = "0.0.0.0"  # all interfaces (WSL2 / external access); protected by HMAC secret + rate limit
 webhook_rate_limit_per_ip: int = 60
 ```
 

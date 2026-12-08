@@ -32,7 +32,9 @@ class TestWebhookConfig:
         assert config.enabled is False
         assert config.port == 8080
         assert config.secret == ""
-        assert config.host == "127.0.0.1"
+        assert (
+            config.host == "0.0.0.0"  # noqa: S104 — asserting the intentional WSL2 default (0.0.0.0); protected by HMAC + rate limit
+        )
         assert config.rate_limit_per_ip == 60
         assert config.cors_origins == ["*"]
 

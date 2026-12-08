@@ -54,7 +54,9 @@ def test_admin_cannot_escape_with_empty_music_dirs():
 
         try:
             eng._resolve_local_file(outside_file, "admin", admin=True)
-            # With empty music_dirs, the current code allows it (BUG)
+            # music_dirs is empty: the index has no dirs to confine the path to,
+            # so _resolve_local_file rejects admin access with `folders_admin`
+            # (remediated; this branch should never be reached).
             print("VULNERABILITY: Admin can access files when music_dirs is empty!")
             raise AssertionError(
                 "Should have raised UserError - admin path traversal vulnerability"

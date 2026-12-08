@@ -461,7 +461,7 @@ function Auto-ConfigComplete {
     $configLines += ''
     $configLines += '# --- Webhook / API Integration ------------------------------------------------'
     $configLines += 'webhook_enabled = false'
-    $configLines += 'webhook_host = "127.0.0.1"'
+    $configLines += 'webhook_host = "0.0.0.0"'
     $configLines += 'webhook_port = 8080'
     $configLines += 'webhook_secret = ""'
     $configLines += 'webhook_rate_limit_per_ip = 60'

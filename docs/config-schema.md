@@ -276,7 +276,7 @@ All `config.toml` keys, their Python types, defaults, valid ranges/choices, and 
 | Key | Type | Default | Range | Example |
 |-----|------|---------|-------|---------|
 | `webhook_enabled` | bool | `false` | `true`/`false` | `webhook_enabled = false` |
-| `webhook_host` | text | `"127.0.0.1"` | any text | `webhook_host = "127.0.0.1"` |
+| `webhook_host` | text | `"0.0.0.0"` | any text | `webhook_host = "0.0.0.0"` |
 | `webhook_port` | int | `8080` | 1–65535 | `webhook_port = 8080` |
 | `webhook_secret` | text | `""` | >= 16 chars required | `webhook_secret = "..."` |
 | `webhook_rate_limit_per_ip` | int | `60` | 1–10000 | `webhook_rate_limit_per_ip = 60` |

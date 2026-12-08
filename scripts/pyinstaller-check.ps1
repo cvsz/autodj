@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # Reports whether PyInstaller is importable by the build's Python.
 # Warning only (exit 0); the pyinstaller-check make target is the hard gate.
 # Output goes to stdout; the Makefile appends it to the build log.

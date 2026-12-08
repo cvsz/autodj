@@ -499,11 +499,11 @@ auto_update_asset = "zAutoDJ.exe"
 
 ```toml
 webhook_enabled = false                # enable HTTP webhook server for external control
-webhook_host = "127.0.0.1"             # host to bind webhook server (use 0.0.0.0 for external access)
+webhook_host = "0.0.0.0"               # host to bind webhook server ("0.0.0.0" = all interfaces; required for WSL2 + Windows host access)
 webhook_port = 8080                    # port for webhook server
 webhook_secret = ""                    # HMAC secret, >= 16 chars; empty/short = every request rejected with 503
 webhook_rate_limit_per_ip = 60         # max requests per IP per minute
-webhook_cors_origins = ["http://127.0.0.1:8080"]           # CORS allowed origins (e.g. ["https://example.com"]; default ["http://127.0.0.1:8080"])
+webhook_cors_origins = ["*"]           # CORS allowed origins (e.g. ["https://example.com"]; default ["*"] = all)
 ```
 
 Request signing (every request):
@@ -518,7 +518,9 @@ ts = str(int(time.time()))
 sig = hmac.new(secret.encode(), f"{ts}.POST./webhook/skip.".encode() + body, hashlib.sha256).hexdigest()
 ```
 
-> **Note:** the webhook server code exists, but the engine does not start it at runtime yet; `webhook_enabled = true` currently has no effect.
+> **Note:** the webhook server is started by the engine at runtime when `webhook_enabled = true` (engine.start() runs it on a daemon thread named "autodj-webhook"). Binding `webhook_host = "0.0.0.0"` exposes it on all interfaces; keep `webhook_secret` >= 16 chars (fail-closed 503 otherwise) and restrict `webhook_cors_origins` if you do not need wildcard access.
+>
+> **WSL2 + Windows host access:** when AutoDJ runs inside Ubuntu on WSL2, the VM has its own IP address. From the Windows 11 host, reach the webhook at `http://<WSL2-IP>:8080/` (find the IP with `wsl hostname -I` from PowerShell, or `ip addr show eth0 | grep inet` inside Ubuntu). Binding `0.0.0.0` (not `127.0.0.1`/`localhost`) is what makes the server reachable from the Windows host; `localhost` would bind only inside the WSL2 VM. Always set `webhook_secret` (>= 16 chars) since the server is exposed on all interfaces.
 
 ### Config Hot Reload
 
