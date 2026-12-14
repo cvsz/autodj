@@ -54,6 +54,8 @@ class TikTokAdapter(StreamAdapter):
         self._login_manager = login_manager
         self._username: str = ""
         self._password: str = ""
+        self._run_thread: Optional[threading.Thread] = None
+        self._run_error: Optional[Exception] = None
 
     # ------------------------------------------------------------------
     # Probe account login
@@ -135,11 +137,32 @@ class TikTokAdapter(StreamAdapter):
                         )
 
             self._client = client
-            client.run()
+            # client.run() blocks until the room session ends: running it on
+            # this thread hung AdapterManager.start() (and with it the whole
+            # app startup) for as long as the room was live.  Run it on a
+            # daemon thread and return once the client is wired up.
+            self._run_error = None
+            self._run_thread = threading.Thread(
+                target=self._run_client,
+                args=(client,),
+                daemon=True,
+                name=f"autodj-tiktok-{self.stream_id}",
+            )
+            self._run_thread.start()
             self._set_state(AdapterState.CONNECTED)
         except Exception as exc:  # noqa: BLE001
             self._set_state(AdapterState.ERROR)
             raise AdapterError(f"tiktok connect failed: {exc}") from exc
+
+    def _run_client(self, client: Any) -> None:
+        try:
+            client.run()
+        except Exception as exc:  # noqa: BLE001 - background thread must not raise
+            self._run_error = exc
+            self._set_state(AdapterState.ERROR)
+            _LOG.error(
+                "tiktok client stopped with error (stream %s): %s", self.stream_id, exc
+            )
 
     def messages(self) -> Iterator[ChatMessage]:
         """Yield incoming TikTok Live chat comments."""

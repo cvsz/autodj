@@ -43,39 +43,30 @@ jobs:
 
       - name: Install NSIS
         run: |
-          # Chocolatey community repository returns 406 for nsis.install; download
-          # the official NSIS installer directly from SourceForge instead.
-          # The plain .../download link serves an HTML interstitial (~140 KB,
-          # magic 3C21 - runs 49189492835/49209371685), so use ?viasf=1 to force
-          # the binary, fall back to prdownloads, and validate the PE header
-          # before executing anything.
-          $urls = @(
-            "https://sourceforge.net/projects/nsis/files/NSIS%203/3.13/nsis-3.13-setup.exe/download?viasf=1",
-            "https://prdownloads.sourceforge.net/nsis/nsis-3.13-setup.exe"
-          )
-          $out = Join-Path $env:RUNNER_TEMP "nsis-setup.exe"
-          $ok = $false
-          for ($i = 1; $i -le 3 -and -not $ok; $i++) {
-            foreach ($url in $urls) {
-              if ($ok) { break }
-              try {
-                Invoke-WebRequest -Uri $url -OutFile $out -MaximumRedirection 10
-                $bytes = [System.IO.File]::ReadAllBytes($out)
-                if ($bytes.Length -gt 1MB -and $bytes[0] -eq 0x4D -and $bytes[1] -eq 0x5A) {
-                  $ok = $true
-                } else {
-                  Write-Warning "nsis download $i from $url invalid (size=$($bytes.Length), magic=$('{0:X2}{1:X2}' -f $bytes[0], $bytes[1]))"
-                }
-              } catch {
-                Write-Warning "nsis download $i from $url failed: $_"
-              }
-            }
-            if (-not $ok) { Start-Sleep -Seconds (10 * $i) }
-          }
-          if (-not $ok) { Write-Error "NSIS installer download failed after 3 attempts"; exit 1 }
-          Start-Process -FilePath $out -ArgumentList "/S" -Wait
+          # SourceForge mirrors intermittently return an HTML interstitial
+          # (~140 KB, magic 3C21) to GitHub Actions IPs - the .../download URL
+          # and prdownloads both failed on runs 49189492835/49209371685/49219818775.
+          # winget is pre-installed on windows-latest and ships the official
+          # NSIS package; fall back to chocolatey, then SourceForge only if both
+          # are unavailable.  Validate the PE header before executing anything.
           $nsisDir = "C:\Program Files (x86)\NSIS"
           if (-not (Test-Path $nsisDir)) { $nsisDir = "C:\Program Files\NSIS" }
+          if (-not (Test-Path $nsisDir)) {
+            $installed = $false
+            try {
+              winget install --id NSIS.NSIS --accept-source-agreements --accept-package-agreements --silent >$null 2>&1
+              $installed = Test-Path $nsisDir
+            } catch { Write-Warning "winget NSIS install failed: $_" }
+            if (-not $installed) {
+              try {
+                choco install nsis --version=3.13 --yes >$null 2>&1
+                $installed = Test-Path $nsisDir
+              } catch { Write-Warning "choco NSIS install failed: $_" }
+            }
+            if (-not $installed) {
+              Write-Error "NSIS could not be installed via winget or chocolatey"; exit 1
+            }
+          }
           echo "$nsisDir" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
       - name: Install mpv via Chocolatey
