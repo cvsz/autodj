@@ -1,3 +1,20 @@
+## 0.4.2 — 2026-12-14
+
+- **Enterprise production grade hardening** - fixed 15 bugs across configuration, audio engine, chat adapters, streaming, and updater subsystems:
+  - `UserError`/`YtdlpMissingError` single source of truth in `exceptions.py` (catches now match)
+  - TTS volume ducking: restore music IPC before `set_volume()` after TTS clip
+  - Secrets never written to disk: `webhook_secret`/`ai_api_key` resolved from `AUTODJ_WEBHOOK_SECRET`/`AUTODJ_AI_API_KEY` env at load; `chmod 0o600` config writes on all platforms; >=16 char validation
+  - `Engine.shutdown()` waits for executor futures (was `wait=False`, dropping in-flight tasks)
+  - `UiaAdapter` window resolve timeout 2s (was 30s, blocking every startup when Camfrog closed)
+  - `doctor.py` skips Windows junctions in media count (junction cycle caused infinite recursion)
+  - `discover.py` `chmod 0o600` on all platforms
+  - YouTube adapter authenticates with OAuth2 `access_token`
+  - Facebook adapter lazy-imports `requests`
+  - Updater kills only this PID (`taskkill /PID`) instead of all `zAutoDJ.exe` instances
+  - `ads_list.py`: `except Exception` instead of `BaseException`
+  - `library.py`: debug log on metadata fallback
+- All validation gates pass: compileall, pytest (965 passed/1 skipped/3 subtests), ruff check/format, mypy, shellcheck
+
 ## 0.4.1 — 2026-11-27
 
 - **Bundled mpv installer** - the release installer now ships the full `mpv\` folder (mpv.exe, mpv.com, yt-dlp.exe, `_internal\`, `vbcable\`) so a default install has a working player out of the box; `installer.nsi` `APP_VERSION` bumped to 0.4.1, `install.bat` / `install.ps1` report 0.4.1.
