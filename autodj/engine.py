@@ -2448,8 +2448,7 @@ class Engine:
     def run(self):
         self.start()
         try:
-            while not self.chat_done.wait(0.5):
-                pass
+            self.chat_done.wait()  # block until the chat loop ends (no polling)
             end = time.monotonic() + 3  # let queued replies flush
             while not self.outbox.empty() and time.monotonic() < end:
                 time.sleep(0.1)
@@ -2715,9 +2714,12 @@ class Engine:
             except Exception:
                 log.exception("Failed to stop webhook server")
         self.adapter.close()
-        self.exec.shutdown(wait=False, cancel_futures=True)
-        self._ai_exec.shutdown(wait=False, cancel_futures=True)
-        self._im_exec.shutdown(wait=False, cancel_futures=True)
+        # Wait for worker pools to finish in-flight tasks (stop_evt is already
+        # set, so loops should exit promptly).  cancel_futures=True drops any
+        # tasks still queued but not yet started.
+        self.exec.shutdown(wait=True, cancel_futures=True)
+        self._ai_exec.shutdown(wait=True, cancel_futures=True)
+        self._im_exec.shutdown(wait=True, cancel_futures=True)
         # Shutdown TTS worker
         from .tts import shutdown_tts
 

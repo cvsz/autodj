@@ -104,9 +104,31 @@ class YouTubeAdapter(StreamAdapter):
 
         self._set_state(AdapterState.CONNECTING)
         try:
+            from google.oauth2.credentials import Credentials
             from googleapiclient.discovery import build
 
-            service: Any = build("youtube", "v3", developerKey=self.api_key)
+            # Build the service with OAuth2 credentials (access_token) so that
+            # liveChatMessages().list() and .insert() are authorised.  An API
+            # key alone only authorises public read-only endpoints.
+            credentials = (
+                Credentials(
+                    token=self._access_token,
+                    refresh_token=self._refresh_token or None,
+                    client_id=self.probe_account.get("client_id", "") or None,
+                    client_secret=self.probe_account.get("client_secret", "") or None,
+                    token_uri="https://oauth2.googleapis.com/token",  # noqa: S106
+                )
+                if self._access_token
+                else None
+            )
+
+            service: Any = build(
+                "youtube",
+                "v3",
+                developerKey=self.api_key or None,
+                credentials=credentials,
+                cache_discovery=False,
+            )
 
             # Find the active live broadcast for the channel
             request = service.liveBroadcasts().list(

@@ -5,6 +5,7 @@ Pure checks over a Config (and the machine): each returns (level, text) with lev
 from __future__ import annotations
 
 import importlib.util
+import logging
 import os
 import shutil
 
@@ -16,15 +17,30 @@ from .config import DEFAULT_BOT_NICK
 from .library import MEDIA, find_ytdlp
 from .paths import resolve_executable
 
+log = logging.getLogger(__name__)
+
 Result = tuple[str, str]
 JS_RUNTIMES = ("deno", "node", "bun")
 
 
-def _count_media_files(folder: Path) -> int:
-    """Count media files under *folder*, never following symlinks.
+def _is_junction(entry: os.DirEntry[str]) -> bool:
+    """True for symlinks *and* Windows directory junctions (reparse points).
 
-    Symlinked files and symlinked directories are skipped to avoid counting
-    files outside the library and to prevent symlink-cycle hangs.
+    ``DirEntry.is_symlink()`` is False for junctions, so a junction loop
+    (e.g. ``Music\\loop -> Music``) recursed until the stack overflows.
+    """
+    if entry.is_symlink():
+        return True
+    is_junction = getattr(entry, "is_junction", None)
+    return bool(is_junction and is_junction())
+
+
+def _count_media_files(folder: Path) -> int:
+    """Count media files under *folder*, never following symlinks or junctions.
+
+    Symlinked files, symlinked directories, and Windows directory junctions
+    are skipped to avoid counting files outside the library and to prevent
+    junction-cycle hangs.
     """
     count = 0
     try:
@@ -33,8 +49,8 @@ def _count_media_files(folder: Path) -> int:
         return 0
     for entry in entries:
         try:
-            if entry.is_symlink():
-                continue  # never follow symlinks
+            if _is_junction(entry):
+                continue  # never follow symlinks or junctions
             if entry.is_dir(follow_symlinks=False):
                 count += _count_media_files(Path(entry.path))
             elif entry.is_file(follow_symlinks=False) and Path(entry).suffix.lower() in MEDIA:

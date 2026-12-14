@@ -529,7 +529,7 @@ def test_remote_tracks_clear_error_when_nothing_available(monkeypatch):
     import builtins
 
     from autodj import library
-    from autodj.models import UserError
+    from autodj.exceptions import UserError
 
     real_import = builtins.__import__
     monkeypatch.setattr(

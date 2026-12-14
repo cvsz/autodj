@@ -101,12 +101,12 @@ def test_settings_writer_keeps_keys_missing_from_the_hand_list():
     from autodj.gui import _append_remaining_keys
 
     cfg = Config()
-    cfg.ai_api_key = "sk-test"
+    cfg.auto_update_repo = "owner/repo"
     cfg.auto_update_enabled = True
     lines = ['bot_nick = "AutoDJ"']
     _append_remaining_keys(lines, cfg)
     text = "\n".join(lines)
-    assert 'ai_api_key = "sk-test"' in text
+    assert 'auto_update_repo = "owner/repo"' in text
     assert "auto_update_enabled = true" in text
     assert text.count("bot_nick =") == 1
     import tomllib
