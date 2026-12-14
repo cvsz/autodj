@@ -54,14 +54,17 @@ if os.name == "nt":
 
 
 def _is_placeholder(value: str) -> bool:
-    """Return True if *value* looks like an installer placeholder."""
+    """Return True if *value* looks like an installer placeholder.
+
+    Matches the whole value (after stripping surrounding quotes) against the
+    known placeholder tokens, not as a substring, so a legitimate operator path
+    that merely contains a token substring (e.g. a Windows path containing
+    ``todo``) is not mistaken for an unset placeholder.
+    """
     v = value.strip().strip('"').strip("'").lower()
     if not v:
         return True  # empty string for a path that should be set
-    for token in PLACEHOLDER_TOKENS:
-        if token in v:
-            return True
-    return False
+    return v in PLACEHOLDER_TOKENS
 
 
 def _discover_path(key: str, config_dir: Path, registry_value: str | None = None) -> str | None:
