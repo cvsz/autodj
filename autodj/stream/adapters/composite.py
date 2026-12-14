@@ -117,6 +117,22 @@ class CompositeStreamAdapter(StreamAdapter):
                 # One platform failing must not block the others
                 _LOG.exception("send to %s failed", _name)
 
+    def send_im(self, user: str, text: str) -> bool:
+        """Send *text* as a private IM to *user* on the Camfrog adapter.
+
+        IMs are platform-specific: they go only to Camfrog (the platform with
+        a private IM channel). Returns True if the send was queued.
+        """
+        adapter = self._adapters.get("camfrog")
+        if adapter is None:
+            return False
+        try:
+            adapter.send(text)
+            return True
+        except Exception:  # noqa: BLE001 - IM send failure must not crash
+            _LOG.exception("send_im to %s via camfrog failed", user)
+            return False
+
     def close(self) -> None:
         """Close all sub-adapters and stop pump threads."""
         self._stop.set()
