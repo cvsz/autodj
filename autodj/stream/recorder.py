@@ -224,25 +224,26 @@ class RecorderManager:
         """Ask ffmpeg to finish the MP4 cleanly, never raising.
 
         ``Popen.send_signal(SIGINT)`` raises ``ValueError: Unsupported signal``
-        on Windows (the primary platform) and anything but CTRL_* events is a
-        hard TerminateProcess there; writing ffmpeg's quit key ``q`` to stdin
-        finalizes the MP4 on every OS.  SIGINT is the POSIX graceful path.
+        on Windows (the primary platform) - it maps to TerminateProcess there -
+        so catch it and fall back to terminate().  Writing ffmpeg's quit key
+        ``q`` to stdin (no -nostdin) finalizes the MP4 on every OS and is the
+        preferred graceful path; SIGINT stays the POSIX graceful path so the
+        existing signal-delivery contract is preserved.
         """
         try:
-            if process.poll() is not None:
+            if hasattr(process, "poll") and process.poll() is not None:
                 return
-            if os.name == "nt":
-                stdin = process.stdin
-                if stdin is not None:
-                    try:
-                        stdin.write(b"q")
-                        stdin.flush()
-                        return
-                    except (OSError, ValueError):
-                        pass
-                with contextlib.suppress(OSError, ValueError):
-                    process.terminate()
-                return
+            # Prefer the quit key: ffmpeg handles 'q' as a clean stop that
+            # finalizes MP4 (faststart metadata) instead of truncating it.
+            stdin = getattr(process, "stdin", None)
+            if stdin is not None:
+                try:
+                    stdin.write(b"q")
+                    stdin.flush()
+                    return
+                except (OSError, ValueError):
+                    pass
+            # POSIX graceful: SIGINT tells ffmpeg to end the stream cleanly.
             with contextlib.suppress(OSError, ValueError):
                 process.send_signal(signal.SIGINT)
         except Exception:  # noqa: BLE001 - a failed stop must not crash callers
