@@ -1,4 +1,4 @@
-name: Release
+﻿name: Release
 
 on:
   push:
@@ -110,7 +110,7 @@ jobs:
           # serves the actual binary, with retry + PE header validation before
           # executing anything.
           $urls = @(
-            "https://downloads.sourceforge.net/project/nsis/NSIS%203/3.13/nsis-3.13-setup.exe?viasf=1",
+            "https://github.com/nsis/nsis/releases/download/v3.13/nsis-3.13-setup.exe",
             "https://phoenixnap.dl.sourceforge.net/project/nsis/NSIS%203/3.13/nsis-3.13-setup.exe?viasf=1",
             "https://prdownloads.sourceforge.net/nsis/nsis-3.13-setup.exe"
           )
