@@ -112,8 +112,14 @@ function Get-TreeListing([string]$Root) {
     $base = (Resolve-Path $Root).Path.TrimEnd('\')
     Get-ChildItem -LiteralPath $base -Recurse -File | Sort-Object FullName |
         ForEach-Object {
-            "{0}|{1}|{2}" -f $_.FullName.Substring($base.Length + 1), $_.Length,
-                (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash
+            $sha = [System.Security.Cryptography.SHA256]::Create()
+            try {
+                $bytes = $sha.ComputeHash([System.IO.File]::ReadAllBytes($_.FullName))
+                $hash = ([BitConverter]::ToString($bytes)).Replace('-','').ToLower()
+            } finally {
+                $sha.Dispose()
+            }
+            "{0}|{1}|{2}" -f $_.FullName.Substring($base.Length + 1), $_.Length, $hash
         }
 }
 $mpvDest = Join-Path $SrcDir "mpv"
