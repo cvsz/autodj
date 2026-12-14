@@ -14,6 +14,7 @@ from .logging_json import add_json_file_handler, configure_json_logging
 from .migrate import migrate_config
 from .stream import (
     AdapterManager,
+    AdapterState,
     AuthManager,
     CompositeStreamAdapter,
     StreamRegistry,
@@ -631,7 +632,8 @@ def _start_stream_infrastructure(cfg, eng):
         adapters=adapters,
         send_callback=lambda text: None,  # engine handles sending via eng.adapter
     )
-    composite.connect()
+    # Adapters are already connected by AdapterManager.start(); do not double-connect.
+    composite._set_state(AdapterState.CONNECTED)
 
     return {
         "registry": registry,
