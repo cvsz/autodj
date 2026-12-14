@@ -169,7 +169,10 @@ class AuthManager:
             raise UnauthorizedError("invalid API key")
 
         now = time.time()
-        claims = Claims(stream_id, action, ip, api_key)
+        # Never put the API key inside the token: a JWT payload is only
+        # base64-encoded, so any holder could read the long-lived key back.
+        # validate_token() explicitly rejects tokens that carry one.
+        claims = Claims(stream_id, action, ip, "")
         claims.issued_at = now
         claims.not_before = now - 5.0
         claims.expires_at = now + self._jwt_expiry

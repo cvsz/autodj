@@ -56,6 +56,14 @@ class FavoritesStore:
             self._data: dict[str, list[dict]] = self._load()
 
     def _load(self) -> dict[str, list[dict]]:
+        """Read the file.  A corrupt file is moved aside, never silently replaced.
+
+        The old code returned {} on JSONDecodeError and the next add() saved that
+        empty state, destroying every user's favorites.  A transient read error
+        (sharing violation) sets ``_load_ok`` false so mutators fail closed
+        instead of overwriting the file they could not read.
+        """
+        self._load_ok = True
         try:
             text = self._path.read_text(encoding="utf-8-sig")
             data = json.loads(text)
@@ -63,7 +71,18 @@ class FavoritesStore:
                 return data["users"]
         except FileNotFoundError:
             pass
-        except (json.JSONDecodeError, OSError):
+        except json.JSONDecodeError:
+            bad = self._path.with_name(
+                f"{self._path.name}.corrupt-{time.strftime('%Y%m%d-%H%M%S')}"
+            )
+            try:
+                self._path.replace(bad)
+                log.error("favorites file %r is corrupt; moved it to %r", self._path, bad)
+            except OSError:
+                self._load_ok = False
+                log.exception("favorites file %r is corrupt and could not be moved", self._path)
+        except OSError:
+            self._load_ok = False
             log.exception("failed to load favorites file %r", self._path)
         return {}
 
@@ -86,6 +105,9 @@ class FavoritesStore:
         key = user.lower()
         with self._lock:
             self._data = self._load()  # fresh copy: other instances may have saved
+            if not self._load_ok:
+                log.error("favorites: not saving, %r could not be read", self._path)
+                return
             entries = self._data.setdefault(key, [])
             for entry in entries:
                 if entry.get("source") == track.source:
@@ -119,6 +141,9 @@ class FavoritesStore:
         """Remove the user's favorite track at *index* (1-based)."""
         with self._lock:
             self._data = self._load()  # fresh copy: other instances may have saved
+            if not self._load_ok:
+                log.error("favorites: not saving, %r could not be read", self._path)
+                return False
             entries = self._data.get(user.lower(), [])
             if 1 <= index <= len(entries):
                 entries.pop(index - 1)
@@ -130,6 +155,9 @@ class FavoritesStore:
         """Remove all of a user's favorite tracks; return the number removed."""
         with self._lock:
             self._data = self._load()  # fresh copy: other instances may have saved
+            if not self._load_ok:
+                log.error("favorites: not saving, %r could not be read", self._path)
+                return 0
             key = user.lower()
             count = len(self._data.pop(key, []))
             if count:

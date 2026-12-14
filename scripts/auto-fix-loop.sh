@@ -170,8 +170,6 @@ print('\n'.join(bad))
     else
       echo "  ℹ️  ไม่มีไฟล์ให้แก้ไขอัตโนมัติ (ต้องแก้ด้วยมือ)"
     fi
-
-    cd /mnt/d/data/camfrog-autodj || exit 1
   done
 
   if [ "$FIXED_ANY" -eq 0 ]; then

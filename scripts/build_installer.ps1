@@ -52,7 +52,7 @@ Write-Host "Source: $SrcDir"
 Write-Host "Output: $OutDir"
 
 # Check for NSIS
-$makensis = Get-Command "makensis" -ErrorAction SilentlyContinue
+$makensis = Get-Command "makensis" -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
 if (-not $makensis) {
     # Check common install locations
     $commonPaths = @(
@@ -125,6 +125,8 @@ if ($NoMpv) {
     $rc = $LASTEXITCODE
     $global:LASTEXITCODE = 0
     if ($rc -ge 8) { throw "mirroring $MpvDir -> $mpvDest failed (robocopy exit $rc): close any mpv/AutoDJ running from $mpvDest and retry" }
+    # robocopy 1-7 mean success-with-changes; log the code for diagnostics instead of hiding it.
+    if ($rc -gt 0) { Write-Host "mpv bundle: robocopy reported exit $rc (success with changes)" }
     # robocopy skips a file whose size and timestamps match even when its content differs
     # (it reports it as "same" or, on newer Windows, "modified"), and /IM does not exist on
     # older Windows. Re-copy every file whose hash differs, then verify again.

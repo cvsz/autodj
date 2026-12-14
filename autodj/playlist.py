@@ -69,6 +69,9 @@ def load_playlist(path: str) -> list[Track]:
     entries = data.get("tracks", []) if isinstance(data, dict) else data
     out = []
     for e in entries if isinstance(entries, list) else []:
+        if not isinstance(e, dict):
+            log.warning("playlist %r: skipping non-dict track entry %r", path, e)
+            continue
         try:
             src = str(e.get("source") or "").strip()
             if not src:

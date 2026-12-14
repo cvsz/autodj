@@ -158,8 +158,10 @@ def _history_children(view):
         if len(kids) == 1 and kids[0].control_type == "Pane":
             node = kids[0]
             continue
-        break
-    return node, kids
+        return node, kids
+    # Descended on the last iteration: read the children of the node we are
+    # actually returning, otherwise callers see the wrapper's single child.
+    return node, node.children()
 
 
 def read_items(view, tail: int = 600) -> list[tuple[str, str]]:

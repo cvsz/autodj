@@ -159,10 +159,26 @@ class Worker:
         self.running = False
         self.stats = WorkerStats()
 
+    def request_stop(self) -> None:
+        """Terminate a running ffmpeg so stop() cannot block for minutes."""
+        with self._lock:
+            cmd = self._cmd
+        if cmd is not None and cmd.poll() is None:
+            with contextlib.suppress(Exception):
+                cmd.terminate()
+
+    def kill(self) -> None:
+        """Hard-kill a running ffmpeg after the graceful stop timeout."""
+        with self._lock:
+            cmd = self._cmd
+        if cmd is not None and cmd.poll() is None:
+            with contextlib.suppress(Exception):
+                cmd.kill()
+
     def process_jobs(
         self,
         ctx: "threading.Event",
-        jobs,
+        jobs: "queue.Queue[TranscodeJob]",
     ) -> None:
         while not ctx.is_set():
             try:
@@ -172,7 +188,7 @@ class Worker:
             if job is None:
                 continue
             if ctx.is_set():
-                self._call_completion(job, contextlib.suppress)  # type: ignore[arg-type]
+                self._call_completion(job, InterruptedError())
                 return
             self._execute_job(ctx, job)
 
@@ -277,6 +293,7 @@ class Worker:
         bitrate = str(profile.bitrate)
         bufsize = str(profile.bitrate * 2)
         args = [
+            self.encoder,
             "-hide_banner",
             "-loglevel",
             "warning",
@@ -400,8 +417,17 @@ class Worker:
         error: str,
         ffmpeg_output: str,
     ) -> None:
-        # Placeholder for injected logging.
-        pass
+        # Keep only the tail: ffmpeg can emit thousands of lines and the end
+        # carries the actual failure reason.
+        tail = "\n".join(ffmpeg_output.strip().splitlines()[-20:])
+        _LOG.error(
+            "%s (job=%s profile=%s): %s%s",
+            msg,
+            job_id,
+            profile,
+            error,
+            f"\nffmpeg output:\n{tail}" if tail else "",
+        )
 
     def get_stats(self) -> WorkerStats:
         with self._lock:
@@ -450,7 +476,9 @@ class Manager:
 
         self._config = config
         self._workers = [Worker(i, config, encoder) for i in range(config.worker_count)]
-        self._jobs: list[TranscodeJob] = []
+        # A real thread-safe queue: workers call jobs.get(timeout=...) and a
+        # plain list made every worker die with AttributeError on startup.
+        self._jobs: "queue.Queue[TranscodeJob]" = queue.Queue()
         self._jobs_lock = threading.Lock()
         self._ctx_event = threading.Event()
         self._wg = threading.WaitGroup() if hasattr(threading, "WaitGroup") else None
@@ -460,7 +488,7 @@ class Manager:
         self._started = False
         self._stopped = False
         self._encoder = encoder
-        self._logger = None  # placeholder
+        self._logger = _LOG  # module logger; callers may still inject a custom one
 
     # ------------------------------------------------------------------
     # Public API
@@ -488,8 +516,7 @@ class Manager:
             )
 
     @property
-    def _job_queue(self):
-        # Simple list-based queue protected by _jobs_lock.
+    def _job_queue(self) -> "queue.Queue[TranscodeJob]":
         return self._jobs
 
     def stop(self, timeout: float = 15.0) -> None:
@@ -497,6 +524,11 @@ class Manager:
             if not self._stopped:
                 self._stopped = True
                 self._ctx_event.set()
+        # Terminate running ffmpeg processes: without this a long encode kept
+        # stop() blocked for the whole encode (or raised on timeout) and left
+        # the stream marked busy forever.
+        for worker in self._workers:
+            worker.request_stop()
         deadline = time.time() + timeout
         while True:
             with self._jobs_lock:
@@ -504,6 +536,9 @@ class Manager:
             if not active:
                 break
             if time.time() >= deadline:
+                for worker in self._workers:
+                    with contextlib.suppress(Exception):
+                        worker.kill()
                 raise TranscoderError("timeout waiting for transcoder workers to stop")
             time.sleep(0.2)
         self._cancel_queued_jobs()
@@ -559,11 +594,11 @@ class Manager:
                 raise StreamBusyError("stream already has a transcoding job")
             self._job_ids.add(job.id)
             self._stream_ids.add(job.stream_id)
-            self._jobs.append(job)
+            self._jobs.put(job)
 
     def get_stats(self) -> dict:
         with self._jobs_lock:
-            queue_size = len(self._jobs)
+            queue_size = self._jobs.qsize()
             worker_count = len(self._workers)
             encoder = self._encoder
         total = WorkerStats()
@@ -600,8 +635,11 @@ class Manager:
 
     def _cancel_queued_jobs(self) -> None:
         queued: list[TranscodeJob] = []
-        with self._jobs_lock:
-            self._jobs, queued = [], self._jobs
+        while True:
+            try:
+                queued.append(self._jobs.get_nowait())
+            except queue.Empty:
+                break
         for job in queued:
             self._call_canceled(job)
 

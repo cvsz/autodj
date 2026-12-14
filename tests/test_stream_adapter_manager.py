@@ -1,0 +1,82 @@
+"""AdapterManager: auth must cover every message the command router would run.
+
+Router.handle() strips leading whitespace before checking the command prefix,
+so a message like "  !play ..." is a command. The adapter auth gate must strip
+identically or that spelling bypasses stream authentication.
+"""
+
+from __future__ import annotations
+
+import threading
+
+from autodj.stream.adapter_manager import AdapterManager
+from autodj.stream.adapters.base import ChatMessage
+from autodj.stream.auth import AuthManager
+
+SECRET = "s" * 32
+API_KEY = "k" * 16
+
+
+class _FakeAdapter:
+    def __init__(self) -> None:
+        self.sent: list[str] = []
+
+    def send(self, text: str) -> None:
+        self.sent.append(text)
+
+
+class _Config:
+    prefix = "!"
+
+
+def _manager(
+    auth_manager: AuthManager | None,
+) -> tuple[AdapterManager, list[ChatMessage], _FakeAdapter]:
+    mgr = AdapterManager.__new__(AdapterManager)
+    mgr.config = _Config()
+    mgr.auth_manager = auth_manager
+    mgr._lock = threading.RLock()
+    adapter = _FakeAdapter()
+    mgr._adapters = {"youtube": adapter}
+    received: list[ChatMessage] = []
+    mgr.command_callback = received.append
+    return mgr, received, adapter
+
+
+def _message(text: str) -> ChatMessage:
+    return ChatMessage(user="viewer", text=text, platform="youtube", stream_id="youtube")
+
+
+def test_whitespace_before_prefix_cannot_bypass_auth():
+    mgr, received, adapter = _manager(AuthManager(SECRET, "24h", [API_KEY]))
+    mgr._dispatch_message("youtube", _message("  !play song"))
+    assert received == []  # never reached the command router
+    assert adapter.sent and "Not authorized" in adapter.sent[0]
+
+
+def test_authorized_command_reaches_router():
+    mgr, received, _adapter = _manager(AuthManager(SECRET, "24h", [API_KEY]))
+    token = mgr.auth_manager.generate_publish_token("youtube", API_KEY)
+    mgr._dispatch_message("youtube", _message(f"!play song token={token}"))
+    assert len(received) == 1
+
+
+def test_plain_chat_is_not_gated():
+    mgr, received, _adapter = _manager(AuthManager(SECRET, "24h", [API_KEY]))
+    mgr._dispatch_message("youtube", _message("hello there"))
+    assert len(received) == 1
+
+
+def test_injected_login_manager_is_kept_without_probe_store():
+    sentinel = object()
+    mgr = AdapterManager.__new__(AdapterManager)
+    assert mgr  # keep linters quiet about the sentinel below
+    from autodj.config import Config
+
+    manager = AdapterManager(
+        config=Config(),
+        registry=object(),  # unused during construction
+        command_callback=lambda _m: None,
+        login_manager=sentinel,
+    )
+    assert manager.login_manager is sentinel

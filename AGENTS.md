@@ -7,7 +7,7 @@
 **Repository:** https://github.com/cvsz/autodj  
 **Owner:** cvsz  
 **Default branch:** main  
-**Version:** 0.4.2 (Python 3.11+)  
+**Version:** 0.4.3 (Python 3.11+)  
 **Description:** Music bot for Camfrog rooms — YouTube + local MP3/MP4 autoplay, `!commands`, now/next announcements, TTS, bilingual EN/TH GUI and chat, webhook API, multi-platform streaming, AI `!ai ask`, config hot reload, audit logging.
 
 ---
@@ -90,7 +90,8 @@ This repository is a **production-ready DJ automation platform**, not a template
 - **No unsafe deserialization** — `tomllib` (stdlib), `json` (stdlib); no `pickle`/`yaml.load`
 - **Secrets never tracked** — `.env.example` only; real `.env` gitignored
 - **Webhook HMAC** — `X-Timestamp` + `X-Signature = HMAC-SHA256(secret, payload)`; replay cache; body size cap 64 KiB; secret >= 16 chars or fail-closed (503)
-- **Stream JWT auth** — HS256 tokens scoped per stream + action; API key validation; constant-time compare
+- **Stream JWT auth** — HS256 tokens scoped per stream + action; API key validation; constant-time compare; tokens never carry the API key; credentials come from `AUTODJ_STREAM_JWT_SECRET` / `AUTODJ_STREAM_API_KEYS` only (never config.toml); fail-closed when auth is enabled without valid credentials
+- **Env-only secrets** — `webhook_secret`, `ai_api_key`, and stream credentials are resolved from environment variables at `Config.load()` and never written to `config.toml`; the GUI exports a typed secret for the running process only
 
 ---
 

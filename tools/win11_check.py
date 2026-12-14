@@ -32,9 +32,10 @@ def run_ps(cmd):
 
 def check_windows11(min_build=22000):
     """Check if Windows 11 (build >= min_build)."""
+    # [Environment]::OSVersion.Version.Build is the authoritative build number;
+    # parsing ntoskrnl.exe ProductVersion is fragile across Windows releases.
     success, out, _err = run_ps(
-        "$v = (Get-Item 'C:\\Windows\\System32\\ntoskrnl.exe').VersionInfo.ProductVersion; "
-        "$build = [int]($v.Split('.')[2]); "
+        "$build = [System.Environment]::OSVersion.Version.Build; "
         "Write-Host $build; "
         "if ($build -lt " + str(min_build) + ") { exit 1 }"
     )

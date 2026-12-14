@@ -8,6 +8,11 @@
 
 set -euo pipefail
 
+# Repo root: the script lives in <repo>/scripts/. Overridable for odd layouts.
+REPO_ROOT="${REPO_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
+# Wine prefix is often not exported; `set -u` would otherwise abort the fallback search.
+WINEPREFIX="${WINEPREFIX:-$HOME/.wine}"
+
 VERSION="${1:-$(python3 -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")}"
 SRCDIR="${2:-dist}"
 OUTDIR="${3:-dist}"

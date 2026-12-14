@@ -26,6 +26,11 @@ class ChatMessage:
     stream_id: str = ""  # safe room/stream id
     is_im: bool = False  # private/direct message
     is_admin: bool = False  # user is an admin/moderator
+    # Compatibility with autodj.adapters.base.ChatMessage, which the engine
+    # consumes: _dispatch_chat reads .event and the Router reads .local.
+    # Platform messages never carry engine-side events and are never local.
+    event: str = ""
+    local: bool = False
     timestamp: float = field(default_factory=time.time)
     raw: dict = field(default_factory=dict)  # platform-specific raw payload
 

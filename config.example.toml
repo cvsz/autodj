@@ -261,7 +261,7 @@ status_alert_enabled = true # Alert when Camfrog shows upgrade/payment-required 
 webhook_enabled = false # Enable HTTP webhook server for external control
 webhook_host = "0.0.0.0" # Host to bind webhook server ("0.0.0.0" = all interfaces; required for WSL2 + Windows host access)
 webhook_port = 8080 # Port for webhook server (1-65535)
-webhook_secret = "" # HMAC secret, >=16 chars (empty = every request rejected). Clients sign "<ts>.<METHOD>.<path>.<body>" + send X-Timestamp/X-Signature
+webhook_secret = "" # NOT read from this file: set AUTODJ_WEBHOOK_SECRET (HMAC secret >=16 chars; unset = every request rejected). Clients sign "<ts>.<METHOD>.<path>.<body>" + send X-Timestamp/X-Signature
 webhook_rate_limit_per_ip = 60 # Max requests per IP per minute (1-10000)
 webhook_cors_origins = ['*'] # CORS allowed origins (e.g. ["https://example.com"]; default ["*"] = all)
 
@@ -280,8 +280,8 @@ auto_update_apply_on_start = true # download latest zAutoDJ.exe from GitHub on l
 
 # ---- AI answers (OpenAI-compatible API): only `!ai ask <question>` is sent to the provider; room chat never is
 # Answers non-command room lines (never private IMs). https required except for localhost.
-ai_enabled = true # on by default (still off until ai_api_key is set); false = !ai ask refused
-ai_api_key = "" # NVIDIA key (nvapi-...) from https://build.nvidia.com/settings; keep this file private (it is git-ignored). Empty = AI stays off
+ai_enabled = true # on by default (still off until AUTODJ_AI_API_KEY is set); false = !ai ask refused
+ai_api_key = "" # NOT read from this file: set AUTODJ_AI_API_KEY (NVIDIA nvapi-... key). Empty = AI stays off
 ai_base_url = "https://integrate.api.nvidia.com/v1" # any OpenAI-compatible endpoint (https)
 ai_model = "nvidia/llama-3.3-nemotron-super-49b-v1.5" # NVIDIA API catalog model id
 ai_system_prompt = "You are AutoDJ, a music bot in a Camfrog room powered by NVIDIA AI. Keep replies short, friendly, and on-topic. Do not claim to play music unless asked."
@@ -304,12 +304,15 @@ max_concurrent_streams = 16 # Max simultaneous platform streams
 
 # Auth for cross-platform control: JWT tokens scoped per stream, API keys for
 # management.  Set streams.auth.enable = true to require tokens for
-# publish/play actions from platform bots.
+# publish/play actions from platform bots.  Credentials are never stored in
+# config.toml: set AUTODJ_STREAM_JWT_SECRET and AUTODJ_STREAM_API_KEYS
+# (comma-separated) in the environment; with auth enabled and no credentials
+# the bot refuses to start streaming (fail-closed).
 [streams.auth]
 enable = false # Require JWT tokens for stream publish/play actions
-jwt_secret = "REPLACE_ME_STREAM_JWT_SECRET_MIN_32_CHARS" # >=32 chars, keep private
+jwt_secret = "" # NOT read from this file: set AUTODJ_STREAM_JWT_SECRET (>=32 chars)
 jwt_expiry = "24h" # Token lifetime (Go duration: 24h, 30m, 15s)
-api_keys = ["REPLACE_ME_STREAM_API_KEY_MIN_16_CHARS"] # >=16 chars each
+api_keys = [] # NOT read from this file: set AUTODJ_STREAM_API_KEYS (comma-separated, each >=16 chars)
 allow_anonymous = false # Allow play tokens without authentication
 
 # FFmpeg recorder: archives broadcasts from any platform to MP4 for later

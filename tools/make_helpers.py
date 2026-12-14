@@ -39,7 +39,17 @@ def lint():
         print(
             "ruff not installed -- falling back to py_compile (pip install ruff for real linting)"
         )
-        [py_compile.compile(f) for f in glob.glob("autodj/**/*.py", recursive=True)]
+        failed = []
+        for f in glob.glob("autodj/**/*.py", recursive=True):
+            try:
+                py_compile.compile(f, doraise=True)
+            except py_compile.PyCompileError as ex:
+                failed.append(f"{f}: {ex}")
+        if failed:
+            print("py_compile errors:")
+            for err in failed:
+                print(f"  {err}")
+            sys.exit(1)
 
 
 def lint_src():
@@ -54,7 +64,17 @@ def lint_src():
         print(
             "ruff not installed -- falling back to py_compile (pip install ruff for real linting)"
         )
-        [py_compile.compile(f) for f in glob.glob("autodj/**/*.py", recursive=True)]
+        failed = []
+        for f in glob.glob("autodj/**/*.py", recursive=True):
+            try:
+                py_compile.compile(f, doraise=True)
+            except py_compile.PyCompileError as ex:
+                failed.append(f"{f}: {ex}")
+        if failed:
+            print("py_compile errors:")
+            for err in failed:
+                print(f"  {err}")
+            sys.exit(1)
 
 
 def fmt():

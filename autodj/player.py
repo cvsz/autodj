@@ -81,6 +81,8 @@ class MpvPlayer:
         )
         self._paused_total = 0.0
         self._pos_cache: tuple[float, float] | None = None  # (position, monotonic time)
+        # Live output volume; stop() fades from this, not the persisted cfg.volume.
+        self._volume = int(getattr(cfg, "volume", 100) or 0)
 
     def available(self) -> bool:
         return bool(resolve_executable(self.cfg.mpv_path, only_exe=True))
@@ -305,6 +307,7 @@ class MpvPlayer:
                 return True
             self.skipped = False
             self._paused_since, self._paused_total = None, 0.0
+            self._volume = int(volume)
             self._ipc = ipc
             self._pos_cache = None
             # security review: argv list without shell; executable is sys.executable or a resolved, configured tool path
@@ -317,9 +320,11 @@ class MpvPlayer:
                 daemon=True,
                 name="autodj-fade-in",
             ).start()
-        limit = (
-            float(duration) + float(self.cfg.mpv_timeout or 0.0) if duration is not None else None
-        )
+        # mpv_timeout is a grace period, and 0 means "no timeout" (the documented
+        # default).  Treating 0 as a zero-second grace killed every track whose
+        # real length exceeded its metadata duration.
+        grace = float(self.cfg.mpv_timeout or 0.0)
+        limit = float(duration) + grace if duration is not None and grace > 0 else None
         started = time.monotonic()
         rc, hung = self._wait_with_overrun(p, source, started, limit, duration)
         reached_end = False
@@ -395,7 +400,7 @@ class MpvPlayer:
             # Quick fade out before terminating
             try:
                 self._fade_volume(
-                    getattr(self.cfg, "volume", 100),
+                    self._volume,
                     0,
                     min(self.cfg.audio_fade_out_sec, 0.8),
                 )
@@ -549,10 +554,54 @@ class MpvPlayer:
         return ok
 
     def set_pause(self, v: bool) -> bool:
-        return self._cmd("set_property", "pause", v)
+        ok = self._cmd("set_property", "pause", v)
+        if ok:
+            # Keep pause accounting in step with mpv: the hang timer must not
+            # count paused wall-clock time (play()'s docstring promises this).
+            with self._lock:
+                now = time.monotonic()
+                if v and self._paused_since is None:
+                    self._paused_since = now
+                elif not v and self._paused_since is not None:
+                    self._paused_total += now - self._paused_since
+                    self._paused_since = None
+        return ok
 
     def set_volume(self, v: int) -> bool:
-        return self._cmd("set_property", "volume", v)
+        ok = self._cmd("set_property", "volume", v)
+        if ok:
+            self._volume = int(v)
+        return ok
+
+    def _wait_clip(self, clip: subprocess.Popen, timeout: float) -> None:
+        """Wait for a TTS clip, aborting early on shutdown or timeout.
+
+        Polls instead of a single blocking ``wait`` so a stop event (app
+        shutdown) or the clip timeout cannot keep the GUI closed blocked.
+        """
+        deadline = time.monotonic() + max(1.0, float(timeout))
+        while True:
+            if self.stop_evt is not None and self.stop_evt.is_set():
+                # Never keep app shutdown (GUI close) waiting for a clip.
+                clip.terminate()
+                try:
+                    clip.wait(timeout=2.0)
+                except subprocess.TimeoutExpired:
+                    clip.kill()
+                    clip.wait()
+                log.info("TTS clip stopped: shutdown requested")
+                return
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                clip.kill()
+                clip.wait()
+                log.warning("TTS clip did not finish within %.0fs: stopped", timeout)
+                return
+            try:
+                clip.wait(timeout=min(0.2, remaining))
+                return
+            except subprocess.TimeoutExpired:
+                continue
 
     def play_file(
         self,
@@ -577,19 +626,24 @@ class MpvPlayer:
         kw: dict = {}
         if _is_windows():
             kw["creationflags"] = 0x08000000  # CREATE_NO_WINDOW
+        if self.stop_evt is not None and self.stop_evt.is_set():
+            return  # shutting down: never launch a clip nobody will stop
         # Dedicated IPC pipe for the clip so its volume can be ducked/restored
         # while it plays (the clip is a separate mpv process). The music mpv's IPC
         # (self._ipc set by play()) is saved and restored around the clip so the
-        # two tracks never target the wrong pipe. Without this, set_volume() is a
-        # no-op during TTS and duck/restore never took effect.
+        # two tracks never target the wrong pipe.
         clip_ipc, clip_logf = self._ipc_log_paths(next(_ids))
         old_ipc = None
         ducked = False
         try:
             with self._lock:
                 old_ipc = self._ipc
-                self._ipc = clip_ipc
+            # Duck over the music pipe *before* switching to the clip pipe: the
+            # clip's pipe does not exist yet, so the old order waited 0.5 s,
+            # failed, and played the clip over unducked music.
             ducked = duck_volume is not None and self.set_volume(int(duck_volume))
+            with self._lock:
+                self._ipc = clip_ipc
             # security review: argv list without shell; resolved mpv path
             clip = subprocess.Popen(  # nosec B603
                 self._base()
@@ -603,12 +657,7 @@ class MpvPlayer:
                 **kw,
             )
             kill_with_parent(clip)  # the TTS mpv dies with AutoDJ too
-            try:
-                clip.wait(timeout=max(1.0, float(timeout)))  # a broken WAV must not block forever
-            except subprocess.TimeoutExpired:
-                clip.kill()
-                clip.wait()
-                log.warning("TTS clip did not finish within %.0fs: stopped", timeout)
+            self._wait_clip(clip, timeout)
         finally:
             # Restore the music IPC *before* setting volume so set_volume()
             # targets the music pipe, not the clip's pipe.  Without this the

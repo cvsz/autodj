@@ -193,6 +193,8 @@ class ScanState:
         self._state_path = base_dir / SCAN_STATE_FILENAME
         self._file_mtimes: dict[str, float] = {}
         self._dir_mtimes: dict[str, float] = {}
+        # Parallel scan workers mutate these dicts while save() may run.
+        self._lock = threading.Lock()
         self._load()
 
     def _load(self) -> None:
@@ -215,11 +217,12 @@ class ScanState:
 
     def save(self) -> None:
         """Save scan state to file (atomic write)."""
-        data = {
-            "version": 1,
-            "file_mtimes": self._file_mtimes,
-            "dir_mtimes": self._dir_mtimes,
-        }
+        # Copy under the lock: json.dump iterates the live dicts and a parallel
+        # scan thread inserting a file used to raise "dictionary changed size".
+        with self._lock:
+            files = dict(self._file_mtimes)
+            dirs = dict(self._dir_mtimes)
+        data = {"version": 1, "file_mtimes": files, "dir_mtimes": dirs}
         try:
             temp_path = self._state_path.with_suffix(".tmp")
             with temp_path.open("w", encoding="utf-8") as f:
@@ -227,35 +230,41 @@ class ScanState:
             temp_path.replace(self._state_path)
             log.debug(
                 "Saved scan state (%d files, %d dirs)",
-                len(self._file_mtimes),
-                len(self._dir_mtimes),
+                len(files),
+                len(dirs),
             )
-        except OSError as ex:
+        except (OSError, RuntimeError, ValueError) as ex:
             log.debug("Failed to save scan state to %s: %s", self._state_path, ex)
 
     def get_file_mtime(self, path: Path) -> float | None:
         """Get stored mtime for a file."""
-        return self._file_mtimes.get(str(path.resolve()))
+        with self._lock:
+            return self._file_mtimes.get(str(path.resolve()))
 
     def set_file_mtime(self, path: Path, mtime: float) -> None:
         """Update stored mtime for a file."""
-        self._file_mtimes[str(path.resolve())] = mtime
+        with self._lock:
+            self._file_mtimes[str(path.resolve())] = mtime
 
     def remove_file(self, path: Path) -> None:
         """Remove a file from tracking."""
-        self._file_mtimes.pop(str(path.resolve()), None)
+        with self._lock:
+            self._file_mtimes.pop(str(path.resolve()), None)
 
     def get_dir_mtime(self, path: Path) -> float | None:
         """Get stored mtime for a directory."""
-        return self._dir_mtimes.get(str(path.resolve()))
+        with self._lock:
+            return self._dir_mtimes.get(str(path.resolve()))
 
     def set_dir_mtime(self, path: Path, mtime: float) -> None:
         """Update stored mtime for a directory."""
-        self._dir_mtimes[str(path.resolve())] = mtime
+        with self._lock:
+            self._dir_mtimes[str(path.resolve())] = mtime
 
     def get_all_file_mtimes(self) -> dict[str, float]:
         """Return all tracked file mtimes."""
-        return self._file_mtimes.copy()
+        with self._lock:
+            return self._file_mtimes.copy()
 
 
 # Global metadata cache instance (initialized by LocalIndex.scan)
@@ -402,12 +411,15 @@ def scan_folder(  # noqa: C901
     if subdirs:
         # Limit parallelism to avoid overwhelming the filesystem
         max_workers = min(4, len(subdirs))
-        # Respect max_dirs cap
-        subdirs_to_scan = subdirs[:max_dirs] if max_dirs else subdirs
+        # One shared budget for the whole scan: passing an int to every child
+        # gave each branch its own full budget (max_dirs ** depth directories).
+        budget = _DirBudget(max_dirs)
         with ThreadPoolExecutor(max_workers=max_workers) as executor:
             futures = {}
-            for subdir in subdirs_to_scan:
+            for subdir in subdirs:
                 if limit and len(tracks) >= limit:
+                    break
+                if not budget.consume():
                     break
                 futures[
                     executor.submit(
@@ -415,7 +427,7 @@ def scan_folder(  # noqa: C901
                         subdir,
                         requester,
                         limit,
-                        max_dirs if max_dirs else 0,
+                        budget,
                         incremental,
                     )
                 ] = subdir
@@ -437,14 +449,13 @@ def scan_folder(  # noqa: C901
 
 
 def _scan_folder_recursive(  # noqa: C901
-    folder: str, requester: str, limit: int, remaining_dirs: int, incremental: bool = True
+    folder: str, requester: str, limit: int, budget: _DirBudget, incremental: bool = True
 ) -> list[Track]:
-    """Internal recursive implementation with global directory budget.
+    """Internal recursive implementation with a shared global directory budget.
 
     Uses ThreadPoolExecutor for parallel subdirectory scanning when
-    there are multiple subdirectories to process. The budget is consumed
-    sequentially to match the original semantics: each subdirectory entered
-    decrements the budget, and recursive calls receive the updated budget.
+    there are multiple subdirectories to process.  Every branch consumes from
+    the same thread-safe ``_DirBudget`` so ``max_dirs`` is a real global cap.
     """
     root = Path(folder)
     scan_state = _get_scan_state([str(root)]) if incremental else None
@@ -474,9 +485,6 @@ def _scan_folder_recursive(  # noqa: C901
             if _is_link(entry):
                 continue
             if entry.is_dir():
-                if remaining_dirs <= 0:
-                    continue  # global directory budget exhausted
-                remaining_dirs -= 1
                 subdirs.append(entry.path)
             elif entry.is_file():
                 entry_path = Path(entry.path)
@@ -508,8 +516,7 @@ def _scan_folder_recursive(  # noqa: C901
             continue
 
     # Parallel scan subdirectories if there are multiple and we have budget
-    # Pass the SAME remaining_dirs to all - they will consume sequentially within their own scope
-    if subdirs and remaining_dirs >= 0:
+    if subdirs:
         # Limit parallelism to avoid overwhelming the filesystem
         max_workers = min(4, len(subdirs))
         with ThreadPoolExecutor(max_workers=max_workers) as executor:
@@ -517,14 +524,15 @@ def _scan_folder_recursive(  # noqa: C901
             for subdir in subdirs:
                 if limit and len(tracks) >= limit:
                     break
-                # Each subdir gets the current remaining_dirs (sequential budget semantics)
+                if not budget.consume():
+                    break  # global directory budget exhausted
                 futures[
                     executor.submit(
                         _scan_folder_recursive,
                         subdir,
                         requester,
                         limit,
-                        remaining_dirs,
+                        budget,
                         incremental,
                     )
                 ] = subdir
@@ -661,33 +669,40 @@ def _extract_exe(
         raise RuntimeError("yt-dlp returned no usable result") from None
 
 
+_CERTIFI_LOCK = threading.Lock()
+
+
 def _extract_module(target: str, playlist: bool, limit: int, ca_bundle: str = "") -> dict:
     import yt_dlp
 
+    opts = {
+        "quiet": True,
+        "no_warnings": True,
+        "skip_download": True,
+        "extract_flat": "in_playlist",
+        "noplaylist": not playlist,
+        "playlistend": limit,
+    }
+
     # yt_dlp uses certifi.where() for its CA bundle (see networking/_helper.py).
-    # Temporarily patch certifi.where() to return a custom bundle when configured.
+    # A custom bundle means patching process-global state, so the patch and the
+    # extraction run under one lock: concurrent scans otherwise restore each
+    # other's lambda and leave certifi pinned to the wrong bundle.
     # Certificate verification is always preserved; we never disable it.
-    _certifi_where = None
-    if ca_bundle and Path(ca_bundle).is_file():
-        import certifi
-
-        _certifi_where = certifi.where
-        certifi.where = lambda *a, **k: str(Path(ca_bundle).resolve())
-
-    try:
-        opts = {
-            "quiet": True,
-            "no_warnings": True,
-            "skip_download": True,
-            "extract_flat": "in_playlist",
-            "noplaylist": not playlist,
-            "playlistend": limit,
-        }
+    if not (ca_bundle and Path(ca_bundle).is_file()):
         with yt_dlp.YoutubeDL(opts) as y:
             return y.extract_info(target, download=False) or {}
-    finally:
-        if _certifi_where is not None:
-            certifi.where = _certifi_where
+
+    import certifi
+
+    with _CERTIFI_LOCK:
+        original = certifi.where
+        certifi.where = lambda *a, **k: str(Path(ca_bundle).resolve())
+        try:
+            with yt_dlp.YoutubeDL(opts) as y:
+                return y.extract_info(target, download=False) or {}
+        finally:
+            certifi.where = original
 
 
 def remote_tracks(

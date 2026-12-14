@@ -147,6 +147,28 @@ def _append_remaining_keys(lines: list[str], cfg: object) -> None:
             lines.append(f"{f.name} = {val}")
 
 
+def _preserve_nested_tables(path: Path) -> str:
+    """Return the ``[streams...]`` tables from *path* verbatim.
+
+    The settings writer renders a flat key/value list and cannot represent the
+    nested ``Config.streams`` mapping, so saving settings used to delete the
+    whole multi-platform configuration (auth, platforms, recorder, ABR ladder).
+    """
+    try:
+        text = path.read_text("utf-8-sig")
+    except (OSError, UnicodeDecodeError):
+        return ""
+    kept: list[str] = []
+    keep = False
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            keep = stripped.lstrip("[").startswith("streams")
+        if keep:
+            kept.append(line)
+    return "\n".join(kept).strip("\n")
+
+
 def _toml_str(s: str) -> str:
     """Quote *s* as a TOML basic (double-quoted) string.
 
@@ -154,8 +176,14 @@ def _toml_str(s: str) -> str:
     control characters), so the result is valid TOML.  This matters for values that
     contain backslashes (e.g. line_regex) or quotes, which a raw f-string would emit
     as invalid TOML and break save_settings / Config.load round-trips.
+
+    Non-ASCII is emitted raw: json.dumps() would encode astral characters as
+    UTF-16 surrogate escapes (``"\\ud83c\\udfb5"``), which TOML rejects because a
+    surrogate is not a Unicode scalar value -- saving settings with one emoji in
+    any string field then failed validation.
     """
-    return json.dumps(s)
+    s = "".join("\ufffd" if 0xD800 <= ord(ch) <= 0xDFFF else ch for ch in s)
+    return json.dumps(s, ensure_ascii=False)
 
 
 def _do_clip(w, act: str):
@@ -3273,7 +3301,9 @@ class App(tk.Tk):
 
     def _update_playback_indicators(self, t: float, st: str) -> None:
         if st == "playing" and self._cur_dur:
-            self.bar.set(self.e.position() / self._cur_dur)
+            # Use the position from the 500 ms refresh: Engine.position() issues an
+            # mpv IPC request and must not run on the 30 fps Tk animation thread.
+            self.bar.set(max(0.0, self._pos_cache) / self._cur_dur)
         self.led.itemconfigure(
             self._led_id,
             fill=lerp_color(shade(RED, -0.3), RED, pulse(t, 1.4)) if st == "playing" else SURFACE2,
@@ -3352,6 +3382,7 @@ class App(tk.Tk):
         self._relabel_menu()
 
     _cur_dur = 0
+    _pos_cache = 0.0
 
     def relabel(self):
         alive = []
@@ -3403,11 +3434,24 @@ class App(tk.Tk):
         self._off_thread(self.e.prev)
 
     def toggle_pause(self):
-        self.e.resume() if self.e.paused else self.e.pause()
+        # Engine.pause()/resume() end in an mpv IPC command (up to 0.5 s); keeping
+        # that off the Tk thread prevents the window from freezing.
+        self._off_thread(self.e.resume if self.e.paused else self.e.pause)
 
     def _on_voteskip(self):
-        """Cast a voteskip from the GUI operator and update the progress label."""
-        passed, msg = self.e.voteskip("operator")
+        """Cast a voteskip from the GUI operator without blocking the Tk thread.
+
+        When the threshold is reached voteskip() skips the track, which stops mpv
+        (fade + wait up to 5 s), so it must run off the GUI thread.
+        """
+
+        def run():
+            passed, msg = self.e.voteskip("operator")
+            self.after(0, lambda: self._show_voteskip_result(passed, msg))
+
+        self._off_thread(run)
+
+    def _show_voteskip_result(self, passed: bool, msg: str) -> None:
         if self.v_voteskip is not None:
             self.v_voteskip.configure(
                 text=self.e.t(
@@ -3431,7 +3475,8 @@ class App(tk.Tk):
         """Seek to a fraction of the current track when the progress bar is clicked."""
         t = self.e.current
         if t and t.duration:
-            self.e.seek(t.duration * frac)
+            target = t.duration * frac
+            self._off_thread(lambda: self.e.seek(target))
 
     def _launch_confetti(self):
         if not self._vc:
@@ -3476,7 +3521,8 @@ class App(tk.Tk):
         self.v_volpct.configure(text=f"{v}%")
 
     def _vol_release(self, v):
-        self.e.set_volume(v)
+        # set_volume() sends an mpv IPC command; keep it off the Tk thread.
+        self._off_thread(lambda: self.e.set_volume(v))
 
     def _set_adding_state(self, adding: bool):
         """Disable add button and show resolving state during resolution."""
@@ -3763,12 +3809,30 @@ class App(tk.Tk):
         if new_cfg.ui_theme != previous_theme:
             self._retheme(new_cfg.ui_theme)
 
+    @staticmethod
+    def _sync_secret_env(field: str, env_name: str, value: str) -> None:
+        """Make a secret typed in the dialog effective for this process.
+
+        Secrets are never written to config.toml; Config.load() resolves them
+        from the environment.  Without this the dialog accepted the value,
+        discarded it on reload, and the operator saw no effect.
+        """
+        if value and os.environ.get(env_name) != value:
+            os.environ[env_name] = value
+            log.info(
+                "%s updated from the settings dialog for this process; "
+                "set %s in the environment to persist it across restarts",
+                field,
+                env_name,
+            )
+
     def _read_ai_settings(self, cfg) -> None:
-        """AI key/model rows -> cfg (persisted by _append_remaining_keys).  The dialog
-        may be a test double without these rows: then cfg keeps its values."""
+        """AI key/model rows -> cfg.  The key is exported to the environment only;
+        the dialog may be a test double without these rows, then cfg keeps its values."""
         ai_key = getattr(self, "s_ai_api_key", None)
         if ai_key is not None:
             cfg.ai_api_key = ai_key.get().strip()
+            self._sync_secret_env("ai_api_key", "AUTODJ_AI_API_KEY", cfg.ai_api_key)
         ai_model = getattr(self, "s_ai_model", None)
         if ai_model is not None:
             cfg.ai_model = ai_model.get().strip() or cfg.ai_model
@@ -3915,6 +3979,7 @@ class App(tk.Tk):
             cfg.webhook_host = self.s_webhook_host.get().strip()
             cfg.webhook_port = self._parse_int(self.s_webhook_port, "webhook port")
             cfg.webhook_secret = self.s_webhook_secret.get().strip()
+            self._sync_secret_env("webhook_secret", "AUTODJ_WEBHOOK_SECRET", cfg.webhook_secret)
             self._read_ai_settings(cfg)
             cfg.webhook_rate_limit_per_ip = self._parse_int(
                 self.s_webhook_rate_limit_per_ip, "webhook rate limit per IP"
@@ -4160,6 +4225,10 @@ class App(tk.Tk):
             _append_remaining_keys(lines, cfg)
 
             new_text = "\n".join(lines) + "\n"
+            # Keep nested tables the flat writer cannot render (Config.streams).
+            preserved = _preserve_nested_tables(p)
+            if preserved:
+                new_text = new_text.rstrip("\n") + "\n\n" + preserved + "\n"
 
             # Validate by parsing back
             tomllib.loads(new_text)
@@ -4257,9 +4326,13 @@ class App(tk.Tk):
         mouse input means a person; none means another program (taskkill without /f,
         a tool that closes windows) or the end of the Windows session.
         """
-        from .adapters.uia import _idle_seconds
+        try:
+            from .adapters.uia import _idle_seconds
 
-        idle = _idle_seconds()
+            idle = _idle_seconds()
+        except Exception:  # diagnostics must never block shutdown
+            log.debug("idle-time probe unavailable", exc_info=True)
+            idle = float("inf")
         if idle == float("inf"):
             why = "user input time unknown"
         elif idle <= self._USER_CLOSE_INPUT_S:
@@ -4334,12 +4407,13 @@ class App(tk.Tk):
             self._last_track_id = id(t)
             self._launch_confetti()
         self._cur_dur = (t.duration or 0) if t else 0
+        self._pos_cache = float(s.get("position") or 0.0)
         self._state = "idle" if not t else ("paused" if s["paused"] else "playing")
         if t:
             self.v_title.configure(text=t.title)
             self.v_sub.configure(text=f"{t.requester}  ·  {t.dur}")
-            self.bar.set(s["position"] / t.duration if t.duration else 0)
-            elapsed = max(0.0, s["position"])
+            self.bar.set(self._pos_cache / t.duration if t.duration else 0)
+            elapsed = max(0.0, self._pos_cache)
             self.v_time.configure(
                 text=f"{mmss(elapsed)} / {t.dur}" if t.duration else f"{mmss(elapsed)} / --:--"
             )

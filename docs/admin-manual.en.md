@@ -480,7 +480,7 @@ ai_user_cooldown = 30.0            # seconds between AI replies to the same user
 - AI answers non-command room messages only. It **never** answers private IMs (the bot can only post to the public room, so that would leak the IM).
 - URLs with embedded credentials are rejected. The per-user cooldown is enforced and also bounds API spend.
 - `!ai ask <question>` (everyone; `!เอไอ ถาม ...`) is the only way the AI is used; answers are posted as `<nick>: <answer>`, with a per-user cooldown (`ai_user_cooldown`) and at most 2 questions in flight. `!ai on|off|status|model <id>|prompt <text>` (admin) take effect immediately; config edits apply on reload. `!ai` alone shows the status (it says when `ai_api_key` is missing) and `!ai help` sends the full command list by IM.
-- Only the question after `!ai ask` is sent to the configured AI endpoint (NVIDIA by default); ordinary room chat and IMs never are. Set the key in **Settings → AI API key** (masked) or as `ai_api_key` in config.toml; set `ai_enabled = false` to refuse `!ai ask`.
+- Only the question after `!ai ask` is sent to the configured AI endpoint (NVIDIA by default); ordinary room chat and IMs never are. Set `AUTODJ_AI_API_KEY` in the environment (recommended) or type the key in **Settings → AI API key**, which applies it to the running process; set `ai_enabled = false` to refuse `!ai ask`. The key is never written to `config.toml` or any backup.
 
 ### Auto-Update
 
@@ -501,7 +501,7 @@ auto_update_asset = "zAutoDJ.exe"
 webhook_enabled = false                # enable HTTP webhook server for external control
 webhook_host = "0.0.0.0"               # host to bind webhook server ("0.0.0.0" = all interfaces; required for WSL2 + Windows host access)
 webhook_port = 8080                    # port for webhook server
-webhook_secret = ""                    # HMAC secret, >= 16 chars; empty/short = every request rejected with 503
+webhook_secret = ""                    # not read from this file: set AUTODJ_WEBHOOK_SECRET (>= 16 chars; unset/short = every request rejected with 503)
 webhook_rate_limit_per_ip = 60         # max requests per IP per minute
 webhook_cors_origins = ["*"]           # CORS allowed origins (e.g. ["https://example.com"]; default ["*"] = all)
 ```
@@ -518,9 +518,9 @@ ts = str(int(time.time()))
 sig = hmac.new(secret.encode(), f"{ts}.POST./webhook/skip.".encode() + body, hashlib.sha256).hexdigest()
 ```
 
-> **Note:** the webhook server is started by the engine at runtime when `webhook_enabled = true` (engine.start() runs it on a daemon thread named "autodj-webhook"). Binding `webhook_host = "0.0.0.0"` exposes it on all interfaces; keep `webhook_secret` >= 16 chars (fail-closed 503 otherwise) and restrict `webhook_cors_origins` if you do not need wildcard access.
+> **Note:** the webhook server is started by the engine at runtime when `webhook_enabled = true` (engine.start() runs it on a daemon thread named "autodj-webhook"). Binding `webhook_host = "0.0.0.0"` exposes it on all interfaces; set `AUTODJ_WEBHOOK_SECRET` (>= 16 chars, fail-closed 503 otherwise) and restrict `webhook_cors_origins` if you do not need wildcard access.
 >
-> **WSL2 + Windows host access:** when AutoDJ runs inside Ubuntu on WSL2, the VM has its own IP address. From the Windows 11 host, reach the webhook at `http://<WSL2-IP>:8080/` (find the IP with `wsl hostname -I` from PowerShell, or `ip addr show eth0 | grep inet` inside Ubuntu). Binding `0.0.0.0` (not `127.0.0.1`/`localhost`) is what makes the server reachable from the Windows host; `localhost` would bind only inside the WSL2 VM. Always set `webhook_secret` (>= 16 chars) since the server is exposed on all interfaces.
+> **WSL2 + Windows host access:** when AutoDJ runs inside Ubuntu on WSL2, the VM has its own IP address. From the Windows 11 host, reach the webhook at `http://<WSL2-IP>:8080/` (find the IP with `wsl hostname -I` from PowerShell, or `ip addr show eth0 | grep inet` inside Ubuntu). Binding `0.0.0.0` (not `127.0.0.1`/`localhost`) is what makes the server reachable from the Windows host; `localhost` would bind only inside the WSL2 VM. Always set `AUTODJ_WEBHOOK_SECRET` (>= 16 chars) since the server is exposed on all interfaces.
 
 ### Config Hot Reload
 
@@ -566,7 +566,7 @@ plugins = ["builtin.stats", "builtin.help"]  # list of plugin modules to load (e
 Access via **⚙️ Settings** button. All config.toml settings editable with:
 - Input validation (ranges, regex, choices)
 - Atomic save with `.bak` backup
-- Saving keeps keys the dialog does not show (`ai_*`, `auto_update_*`, `webhook_secret`, `voteskip_cooldown`, `log_json*`) instead of resetting them
+- Saving keeps keys the dialog does not show (`ai_*`, `auto_update_*`, `voteskip_cooldown`, `log_json*`, nested `[streams]`) instead of resetting or deleting them; `webhook_secret`/`ai_api_key` are never written (environment only)
 - Toggle for answering "what song?" questions in the room (`np_question_reply`)
 - Auto-relocation to `%APPDATA%\zAutoDJ\` if install dir not writable
 - Live language switch for labels

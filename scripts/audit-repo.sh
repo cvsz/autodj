@@ -85,16 +85,20 @@ fi
 log "Check 3: GitHub Actions workflow YAML validation"
 YAML_FAIL=0
 YAML_COUNT=0
-while IFS= read -r -d '' yf; do
-  YAML_COUNT=$((YAML_COUNT + 1))
-  if ! python3 -c "import yaml; yaml.safe_load(open('$yf'))" 2>/dev/null; then
-    fail "Invalid YAML: $yf"
-    YAML_FAIL=1
-  fi
-done < <(find .github \( -name '*.yml' -o -name '*.yaml' \) -print0 2>/dev/null || true)
+if python3 -c "import yaml" 2>/dev/null; then
+  while IFS= read -r -d '' yf; do
+    YAML_COUNT=$((YAML_COUNT + 1))
+    if ! python3 -c "import yaml; yaml.safe_load(open('$yf'))" 2>/dev/null; then
+      fail "Invalid YAML: $yf"
+      YAML_FAIL=1
+    fi
+  done < <(find .github \( -name '*.yml' -o -name '*.yaml' \) -print0 2>/dev/null || true)
+else
+  echo "  WARN: PyYAML not installed; skipping YAML syntax validation (pip install pyyaml)" | tee -a "$REPORT_FILE"
+fi
 
 if [ "$YAML_COUNT" -eq 0 ]; then
-  pass "No GitHub workflow YAML files found"
+  pass "No GitHub workflow YAML files found (or PyYAML unavailable)"
 elif [ "$YAML_FAIL" -eq 0 ]; then
   pass "All $YAML_COUNT YAML files valid"
 else

@@ -73,7 +73,7 @@ zAutoDJ runs in a Camfrog room on the operator's PC. The threat model assumes:
 | Stream registry | thread-safe; lifecycle IDLE/LIVE/RECORDING/ERROR; stale cleanup | `autodj/stream/registry.py` |
 | Auto-update authenticity | SHA-256 + pinned ZEAZDEV Authenticode signer thumbprint | `autodj/updater.py` |
 | Secrets never tracked | `.env.example` only; real `.env` and `config.toml.*` gitignored; guard test `test_no_committed_secrets` | `.gitignore`, `tests/test_no_committed_secrets.py` |
-| AI key masked in GUI | Settings dialog masks `ai_api_key` and `webhook_secret` | `autodj/gui.py` |
+| Secrets never persisted | `ai_api_key` and `webhook_secret` resolve from env (`AUTODJ_AI_API_KEY`, `AUTODJ_WEBHOOK_SECRET`) and are never written to `config.toml`; the Settings dialog masks them and applies typed values to the running process only | `autodj/config.py`, `autodj/gui.py` |
 | GPG-signed commits | `commit.gpgsign=true`; every commit signed | `.gitconfig`, AGENTS.md |
 | Input validation | `_TARGET_RE` rejects whitespace/control/slash for room-command targets; `max_msg_len` caps message length | `autodj/commands.py` |
 | Rate limiting | per-nick rolling window (`user_request_limit`, `rate_limit_window`); per-command cooldown; `_cooldown_over` under lock (TOCTOU protection) | `autodj/commands.py:Router` |

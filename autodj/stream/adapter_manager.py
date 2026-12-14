@@ -57,8 +57,10 @@ class AdapterManager:
         self.command_callback = command_callback
         self.auth_manager = auth_manager
         self.probe_store = probe_store
-        self.login_manager = (
-            login_manager or ProbeLoginManager(probe_store) if probe_store else None
+        # Conditional expression binds looser than `or`: the old form dropped an
+        # explicitly injected login_manager whenever probe_store was None.
+        self.login_manager = login_manager or (
+            ProbeLoginManager(probe_store) if probe_store else None
         )
         self._adapters: dict[str, StreamAdapter] = {}
         self._threads: dict[str, threading.Thread] = {}
@@ -249,9 +251,11 @@ class AdapterManager:
         """Route an inbound message through auth + command router."""
         stream_id = msg.stream_id or platform_name
 
-        # Auth check for commands (messages starting with the prefix)
+        # Auth check for commands (messages starting with the prefix).
+        # Match on the stripped text: Router.handle() strips before parsing, so
+        # "  !play ..." would otherwise skip this check and still execute.
         prefix = self.config.prefix or "!"
-        if msg.text.startswith(prefix):
+        if msg.text.strip().startswith(prefix):
             if self.auth_manager is not None:
                 # Extract a token from the message if present: "!play song token=xxx"
                 token = self._extract_token(msg.text)

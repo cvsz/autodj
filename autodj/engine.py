@@ -99,6 +99,8 @@ class Engine:
         self.admins = {a.lower() for a in cfg.admins}
         self.current: Track | None = None
         self.volume = cfg.volume
+        self.mute_enabled = False
+        self._mic_prev_volume = int(cfg.volume)
         self.votes: set[str] = set()
         self.paused = False
         self.started_at = 0.0
@@ -134,6 +136,10 @@ class Engine:
         # IM replies from the chat reader thread: one worker keeps them in order and
         # off the reader (see send_im).
         self._im_exec = ThreadPoolExecutor(1, thread_name_prefix="autodj-im")
+        # TTS jobs synthesize and play a clip for up to ~90 s: keeping them on a
+        # dedicated single-worker pool stops a few !say commands from occupying
+        # every command worker and delaying !skip/pre-emption by minutes.
+        self._tts_exec = ThreadPoolExecutor(1, thread_name_prefix="autodj-tts")
         self._chat_thread_ident: int | None = None
         self._ai_inflight = 0
         self._ai_inflight_lock = threading.Lock()
@@ -745,6 +751,8 @@ class Engine:
 
             wav = os.path.join(tempfile.gettempdir(), f"autodj-tts-{time.time_ns()}.wav")
             with self._speak_lock:
+                if self.stop_evt.is_set():
+                    return  # shutdown started while this job was queued/running
                 try:
                     synth(text, wav, self.cfg)
                     # Duck music volume via IPC, then restore after TTS completes.
@@ -761,7 +769,10 @@ class Engine:
                 finally:
                     Path(wav).unlink(missing_ok=True)
 
-        self.exec.submit(job)
+        try:
+            self._tts_exec.submit(job)
+        except RuntimeError:  # pool shut down concurrently with shutdown()
+            log.debug("tts skipped: executor is shut down")
 
     def snapshot(self) -> dict:
         with self.queue.lock:
@@ -1355,7 +1366,10 @@ class Engine:
                 self._track_failed(t, fails)
                 continue
             # After popping and resolving current, trigger preload for next in queue
-            self.exec.submit(self._preload_search_tracks)
+            try:
+                self.exec.submit(self._preload_search_tracks)
+            except RuntimeError:  # pool shut down concurrently with shutdown()
+                log.debug("preload skipped: executor is shut down")
             fails = self._play_one_track(t, fails)
 
     def _mpv_available(self) -> bool:
@@ -1465,7 +1479,10 @@ class Engine:
                 if fails < MAX_FAIL_ANNOUNCE:
                     self._announce(t)
                 else:
-                    self.exec.submit(self._announce_if_playing, t)
+                    try:
+                        self.exec.submit(self._announce_if_playing, t)
+                    except RuntimeError:  # pool shut down concurrently with shutdown()
+                        log.debug("announcement skipped: executor is shut down")
             log.info("playing %s", t.source)
             self._emit("track_start", t)
             if not self._try_play(t):
@@ -1524,6 +1541,17 @@ class Engine:
             self._handle_im(msg)
         else:
             self._handle_room_message(msg)
+
+    def ingest_chat(self, msg: ChatMessage) -> None:
+        """Ingest one inbound chat event with echo/own-nick filtering.
+
+        Single filter point used by both the engine's ``_chat_loop`` and the
+        ``AdapterManager`` message loop, so the bot never acts on its own
+        echoed posts no matter which platform the line arrived from.
+        """
+        if self._should_ignore_message(msg):
+            return
+        self._dispatch_chat(msg)
 
     def _is_duplicate_message(self, msg: ChatMessage) -> bool:
         """Return True if *msg* is a duplicate of a recently processed line.
@@ -2633,7 +2661,10 @@ class Engine:
         volume on unmute.
         """
         if muted:
-            self._mic_prev_volume = self.volume
+            # Do not overwrite the saved level with 0 on a second !mute: one
+            # !unmute then restored 0 and the bot stayed silent.
+            if not self.mute_enabled:
+                self._mic_prev_volume = self.volume
             self.set_volume(0)
             self.mute_enabled = True
             log.info("Music output muted by admin (Camfrog mic is not affected)")
@@ -2720,6 +2751,9 @@ class Engine:
         self.exec.shutdown(wait=True, cancel_futures=True)
         self._ai_exec.shutdown(wait=True, cancel_futures=True)
         self._im_exec.shutdown(wait=True, cancel_futures=True)
+        # TTS: play_file aborts a running clip when stop_evt is set, so this
+        # cannot block GUI close for the full clip timeout.
+        self._tts_exec.shutdown(wait=True, cancel_futures=True)
         # Shutdown TTS worker
         from .tts import shutdown_tts
 

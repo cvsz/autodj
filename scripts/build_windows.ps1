@@ -4,7 +4,7 @@
     Builds zAutoDJ.exe and optional NSIS installer from the approved source SHA.
 
 .DESCRIPTION
-    This script performs a complete, reproducible Windows 11 build of AutoDJ v0.4.2
+    This script performs a complete, reproducible Windows 11 build of AutoDJ v0.4.3
     from the exact approved source commit. It captures full build provenance,
     executes tests, builds the PyInstaller executable and optional NSIS installer,
     and generates a complete evidence bundle with SHA-256 manifests.
@@ -104,7 +104,7 @@ $ScriptDir = $PSScriptRoot
 $RepoRoot = Join-Path $PSScriptRoot ".."
 $RepoRoot = Resolve-Path $RepoRoot
 $RepoUrl = "git@github.com:cvsz/autodj.git"
-$RequiredVersion = "0.4.2"
+$RequiredVersion = "0.4.3"
 
 # Output setup
 $Timestamp = Get-Date -Format "yyyyMMdd-HHmmss"
@@ -276,8 +276,13 @@ function Check-Prerequisites {
     $osBuild = $osInfo.OsBuildNumber
     $osArch = $osInfo.OsArchitecture
     Write-Log "Windows: $($osInfo.WindowsProductName) $winVersion (Build $osBuild) $osArch" "INFO" "ENV"
-    if (-not $winVersion.StartsWith("10.0.22") -and -not $winVersion.StartsWith("10.0.26")) {
-        Write-Log "Warning: This script is designed for Windows 11 (Build 22000+)" "WARN" "ENV"
+    $buildNum = 0
+    if ([int]::TryParse([string]$osBuild, [ref]$buildNum)) {
+        if ($buildNum -lt 22000) {
+            Write-Log "Warning: This script is designed for Windows 11 (Build 22000+); detected build $buildNum" "WARN" "ENV"
+        }
+    } else {
+        Write-Log "Warning: could not parse Windows build number '$osBuild'" "WARN" "ENV"
     }
     $envJson = @{
         WindowsProductName = $osInfo.WindowsProductName
@@ -532,8 +537,11 @@ function Sign-Installer {
         if (-not $cert) { throw "Certificate $tp not found in CurrentUser/LocalMachine My store" }
     } else {
         $cn = if ($Subject -match "CN=([^,]+)") { $Matches[1].Trim() } else { $Subject }
+        # Exact CN match: a prefix/substring test could select an unrelated
+        # certificate such as "CN=NotZEAZDEV-Evil, O=Attacker".
         $cert = Get-ChildItem Cert:\CurrentUser\My | Where-Object {
-            $_.HasPrivateKey -and $_.NotAfter -gt (Get-Date) -and $_.Subject -like "CN=$cn*" -and
+            $_.HasPrivateKey -and $_.NotAfter -gt (Get-Date) -and
+            ($_.Subject -match '^CN=([^,]+)') -and $Matches[1].Trim() -eq $cn -and
             ($_.EnhancedKeyUsageList | Where-Object { $_.ObjectId -eq "1.3.6.1.5.5.7.3.3" })
         } | Sort-Object NotAfter -Descending | Select-Object -First 1
         if (-not $cert) {
@@ -736,8 +744,9 @@ function Verify-ExeIntegrityAfterPackaging {
     $originalExePath = $State.ExeOriginalPath
 
     if (-not $originalExeHash) {
-        Write-Log "Original EXE hash not available, skipping integrity verification" "WARN" "INTEGRITY"
-        return
+        # Fail closed: a release gate that cannot run must not silently pass.
+        Write-Log "Original EXE hash not available - cannot verify packaging integrity" "CRITICAL" "INTEGRITY"
+        throw "Installer integrity verification impossible: original EXE hash not recorded"
     }
 
     # Extract the EXE from the installer to a temporary location
@@ -752,15 +761,15 @@ function Verify-ExeIntegrityAfterPackaging {
         } elseif (Get-Command 7za -ErrorAction SilentlyContinue) {
             & 7za x $installerPath -o$extractDir -y 2>&1 | Out-Null
         } else {
-            Write-Log "7z/7za not found, cannot extract installer for integrity verification" "WARN" "INTEGRITY"
-            return
+            Write-Log "7z/7za not found, cannot extract installer for integrity verification" "CRITICAL" "INTEGRITY"
+            throw "Installer integrity verification impossible: install 7-Zip (7z) and re-run the build"
         }
 
         # Find the extracted zAutoDJ.exe
         $extractedExe = Get-ChildItem -Path $extractDir -Recurse -Filter "zAutoDJ.exe" | Select-Object -First 1
         if (-not $extractedExe) {
-            Write-Log "zAutoDJ.exe not found in extracted installer" "WARN" "INTEGRITY"
-            return
+            Write-Log "zAutoDJ.exe not found in extracted installer" "CRITICAL" "INTEGRITY"
+            throw "Installer integrity verification failed: zAutoDJ.exe missing from the packaged installer"
         }
 
         $extractedExeHash = (Get-FileHash $extractedExe.FullName -Algorithm SHA256).Hash.ToLower()

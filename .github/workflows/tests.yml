@@ -18,7 +18,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-latest]
-        # 3.14 is the local development version; 3.15 is the audit Docker image.
+        # 3.14 is the local development version; 3.15 is the newest interpreter.
         python: ["3.12", "3.13", "3.14", "3.15"]
     runs-on: ${{ matrix.os }}
     steps:

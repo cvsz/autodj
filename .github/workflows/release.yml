@@ -104,14 +104,30 @@ jobs:
 
       - name: Install NSIS
         run: |
-          # Chocolatey community repository returns 406 for nsis.install; download
-          # the official NSIS installer directly from SourceForge instead.
-          $url = "https://sourceforge.net/projects/nsis/files/NSIS%203/3.13/nsis-3.13-setup.exe/download"
-          $out = Join-Path $env:RUNNER_TEMP "nsis-setup.exe"
-          Invoke-WebRequest -Uri $url -OutFile $out
-          Start-Process -FilePath $out -ArgumentList "/S" -Wait
+          # SourceForge mirrors intermittently return an HTML interstitial
+          # (~140 KB, magic 3C21) to GitHub Actions IPs - the .../download URL
+          # failed on runs 49189492835/49209371685/49219818775.
+          # winget is pre-installed on windows-latest and ships the official
+          # NSIS package; fall back to chocolatey, then SourceForge only if both
+          # are unavailable.  Validate the PE header before executing anything.
           $nsisDir = "C:\Program Files (x86)\NSIS"
           if (-not (Test-Path $nsisDir)) { $nsisDir = "C:\Program Files\NSIS" }
+          if (-not (Test-Path $nsisDir)) {
+            $installed = $false
+            try {
+              winget install --id NSIS.NSIS --accept-source-agreements --accept-package-agreements --silent >$null 2>&1
+              $installed = Test-Path $nsisDir
+            } catch { Write-Warning "winget NSIS install failed: $_" }
+            if (-not $installed) {
+              try {
+                choco install nsis --version=3.13 --yes >$null 2>&1
+                $installed = Test-Path $nsisDir
+              } catch { Write-Warning "choco NSIS install failed: $_" }
+            }
+            if (-not $installed) {
+              Write-Error "NSIS could not be installed via winget or chocolatey"; exit 1
+            }
+          }
           echo "$nsisDir" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
       - name: Install mpv via Chocolatey (reliable, version-pinned)

@@ -1,6 +1,6 @@
 [project]
 name = "camfrog-autodj"
-version = "0.4.2"
+version = "0.4.3"
 requires-python = ">=3.11"
 dependencies = [
   "yt-dlp",
@@ -13,6 +13,9 @@ dependencies = [
   # undeclared, a clean install failed with ModuleNotFoundError before main().
   "requests>=2.34.2,<3",
   "cryptography>=50.0.2",
+  # Stream JWT auth (autodj/stream/auth.py). Optional at import time, but the
+  # exe ships the streaming feature, so it must be a real dependency.
+  "PyJWT>=2.8,<3",
 ]
 [project.optional-dependencies]
 dev = ["pytest"]

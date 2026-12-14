@@ -14,6 +14,7 @@ TikTok, Facebook) for later review or rebroadcast.
 from __future__ import annotations
 
 import contextlib
+import logging
 import os
 import signal
 import subprocess  # nosec B404
@@ -26,6 +27,8 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from .stream_id import validate_stream_id
+
+_LOG = logging.getLogger("autodj.stream")
 
 
 class RecorderError(Exception):
@@ -128,7 +131,7 @@ class RecorderManager:
         self._config_path = str(root)
         self._ffmpeg_path = resolved
         self._max_active = max_active
-        self._logger = None  # placeholder; callers can inject logging
+        self._logger = _LOG  # module logger; callers may still inject a custom one
         self._recordings: dict[str, Recording] = {}
         self._history: list[Recording] = []
         self._lock = threading.RLock()
@@ -168,39 +171,83 @@ class RecorderManager:
                 start_time=now,
                 state=_STATE_STARTING,
             )
-            cmd = subprocess.Popen(  # nosec B603
-                [
-                    self._ffmpeg_path,
-                    "-hide_banner",
-                    "-loglevel",
-                    "error",
-                    "-nostdin",
-                    "-i",
-                    input_url,
-                    "-c:v",
-                    "copy",
-                    "-c:a",
-                    "copy",
-                    "-f",
-                    "mp4",
-                    output_path,
-                ],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.PIPE,
-            )
+            try:
+                # Popen starts the process in its constructor; there is no start().
+                # stdin stays a pipe (no -nostdin) so a graceful 'q' can be sent:
+                # on Windows Popen.send_signal(SIGINT) raises ValueError and
+                # SIGTERM hard-kills ffmpeg, leaving the MP4 unfinalized.
+                cmd = subprocess.Popen(  # nosec B603
+                    [
+                        self._ffmpeg_path,
+                        "-hide_banner",
+                        "-loglevel",
+                        "error",
+                        "-i",
+                        input_url,
+                        "-c:v",
+                        "copy",
+                        "-c:a",
+                        "copy",
+                        "-f",
+                        "mp4",
+                        output_path,
+                    ],
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.PIPE,
+                )
+            except OSError as exc:
+                raise RecorderError(f"failed to start ffmpeg: {exc}") from exc
             stderr_buf = _LimitedBuffer()
-            # Capture stderr in a background thread so Popen.communicate()
-            # isn't needed (we wait on the process directly).
             rec._cmd = cmd  # type: ignore[attr-defined]
+            rec._process = cmd  # type: ignore[attr-defined]
             rec._stderr_buf = stderr_buf  # type: ignore[attr-defined]
             rec._stop_requested = False  # type: ignore[attr-defined]
+            rec.on_complete = on_complete  # type: ignore[attr-defined]
 
             if existing is not None and existing is not rec:
                 self._archive_history(existing)
             self._recordings[stream_id] = rec
 
+        # Drain stderr or ffmpeg blocks once the OS pipe buffer fills.
+        if cmd.stderr is not None:
+            threading.Thread(
+                target=self._drain_stderr,
+                args=(cmd.stderr, stderr_buf),
+                daemon=True,
+            ).start()
         thread = threading.Thread(target=self._run_recording, args=(rec, stderr_buf), daemon=True)
         thread.start()
+
+    @staticmethod
+    def _send_graceful_stop(process: subprocess.Popen) -> None:
+        """Ask ffmpeg to finish the MP4 cleanly, never raising.
+
+        ``Popen.send_signal(SIGINT)`` raises ``ValueError: Unsupported signal``
+        on Windows (the primary platform) - it maps to TerminateProcess there -
+        so catch it and fall back to terminate().  Writing ffmpeg's quit key
+        ``q`` to stdin (no -nostdin) finalizes the MP4 on every OS and is the
+        preferred graceful path; SIGINT stays the POSIX graceful path so the
+        existing signal-delivery contract is preserved.
+        """
+        try:
+            if hasattr(process, "poll") and process.poll() is not None:
+                return
+            # Prefer the quit key: ffmpeg handles 'q' as a clean stop that
+            # finalizes MP4 (faststart metadata) instead of truncating it.
+            stdin = getattr(process, "stdin", None)
+            if stdin is not None:
+                try:
+                    stdin.write(b"q")
+                    stdin.flush()
+                    return
+                except (OSError, ValueError):
+                    pass
+            # POSIX graceful: SIGINT tells ffmpeg to end the stream cleanly.
+            with contextlib.suppress(OSError, ValueError):
+                process.send_signal(signal.SIGINT)
+        except Exception:  # noqa: BLE001 - a failed stop must not crash callers
+            _LOG.debug("graceful recorder stop failed", exc_info=True)
 
     def stop_recording(self, stream_id: str) -> None:
         """Request graceful termination of a stream recording."""
@@ -214,10 +261,7 @@ class RecorderManager:
             process = rec._cmd  # type: ignore[attr-defined]
 
         if process is not None:
-            try:
-                process.send_signal(signal.SIGINT)
-            except OSError:
-                pass
+            self._send_graceful_stop(process)
 
     def stop_all(self, timeout: float = 30.0) -> None:
         """Request all recordings to stop and wait for processes to exit."""
@@ -232,8 +276,7 @@ class RecorderManager:
             self._cancel_event.set()
 
         for process in processes:
-            with contextlib.suppress(OSError):
-                process.send_signal(signal.SIGINT)
+            self._send_graceful_stop(process)
 
         # Wait for recording threads to finish.
         deadline = time.time() + timeout
@@ -327,29 +370,41 @@ class RecorderManager:
         if len(self._history) > _MAX_RECORDING_HISTORY:
             self._history = self._history[-_MAX_RECORDING_HISTORY:]
 
+    @staticmethod
+    def _drain_stderr(stream, buf: _LimitedBuffer) -> None:
+        """Copy ffmpeg stderr into the bounded buffer until the process exits."""
+        try:
+            while True:
+                chunk = stream.read(4096)
+                if not chunk:
+                    break
+                buf.write(chunk)
+        except (OSError, ValueError):
+            pass
+        finally:
+            try:
+                stream.close()
+            except (OSError, ValueError):
+                pass
+
     def _run_recording(
         self,
         rec: Recording,
         stderr_buf: _LimitedBuffer,
     ) -> None:
         cmd = rec._cmd  # type: ignore[attr-defined]
-        try:
-            cmd.start()
-        except OSError as exc:
-            self._finish_recording(rec, exc, stderr_buf.string())
-            return
-
         with self._lock:
             current = self._recordings.get(rec.stream_id)
             if current is rec:
                 rec.state = _STATE_RECORDING
-                rec._process = cmd.process  # type: ignore[attr-defined]
+            # Always keep the live handle: a superseded recording's thread
+            # would otherwise die on a None process and orphan the ffmpeg.
+            rec._process = cmd  # type: ignore[attr-defined]
             stop_requested = rec._stop_requested  # type: ignore[attr-defined]
             process = rec._process  # type: ignore[attr-defined]
 
         if stop_requested and process is not None:
-            with contextlib.suppress(OSError):
-                process.send_signal(signal.SIGINT)
+            self._send_graceful_stop(process)
 
         try:
             cmd.wait()
@@ -391,7 +446,8 @@ class RecorderManager:
                 pass
             callback = rec.on_complete if hasattr(rec, "on_complete") else None
             rec.on_complete = None  # type: ignore[attr-defined]
-            rec.process = None  # type: ignore[attr-defined]
+            rec._process = None  # type: ignore[attr-defined]
+            rec._cmd = None  # type: ignore[attr-defined]
             if process_error is None or rec._stop_requested:  # type: ignore[attr-defined]
                 rec.state = _STATE_STOPPED
             elif isinstance(process_error, KeyboardInterrupt) or (
@@ -405,7 +461,6 @@ class RecorderManager:
             output_path = rec.output_path
             duration = rec.duration
             size = rec.size
-            self._lock.release()
 
         if process_error is not None:
             if self._logger:

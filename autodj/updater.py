@@ -366,8 +366,7 @@ class Updater:
                     return parts[0].lower()
         return None
 
-    @staticmethod
-    def _fetch_to(url: str, tmp: Path) -> str | None:
+    def _fetch_to(self, url: str, tmp: Path) -> str | None:
         """Stream *url* (already validated as https://github.com) into *tmp*.
 
         Returns the SHA-256 hex digest, or None on a non-200 response.
@@ -375,6 +374,11 @@ class Updater:
         req = Request(url, headers={"User-Agent": UA, "Accept": "application/octet-stream"})  # noqa: S310
         # security review: callers validate the URL (https/github.com only) first
         with urlopen(req, timeout=60) as resp:  # noqa: S310 - url is fail-closed to github.com by the caller  # nosec B310
+            # urlopen follows redirects; validate the URL that actually served
+            # the body so a redirect cannot escape the github.com-only policy.
+            if not self._fail_closed_url(resp.geturl()):
+                log.error("auto-update: redirect left github.com (%s)", resp.geturl())
+                return None
             if resp.status != 200:
                 log.error("auto-update: download HTTP %s", resp.status)
                 return None
@@ -494,7 +498,9 @@ class Updater:
 
         Returns True if the update was staged successfully.
         """
-        if not self._latest:
+        # Snapshot once: a concurrent check can reset _latest to None mid-apply.
+        release = self.latest()
+        if not release:
             log.warning("auto-update: no release available to apply")
             return False
         asset = self.find_asset(self.asset_name)
@@ -510,7 +516,7 @@ class Updater:
         if not self.download_asset(asset, dest):
             return False
 
-        self._write_update_script(exe, dest, self._latest.get("tag", ""))
+        self._write_update_script(exe, dest, release.get("tag", ""))
         log.info(
             "auto-update: staged %s -> %s; run autodj_update.bat to apply and restart",
             asset.get("browser_download_url"),
@@ -519,7 +525,7 @@ class Updater:
         if self.engine:
             self.engine.say(
                 "zAutoDJ version %s downloaded. Run autodj_update.bat or restart to apply."
-                % self._latest.get("tag", "")
+                % release.get("tag", "")
             )
         return True
 
