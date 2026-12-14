@@ -41,13 +41,16 @@ RELATIVE_EXECUTABLE_PATHS: dict[str, tuple[str, ...]] = {
 
 # Common Windows locations for bundled tools (fallback when nothing is
 # discoverable relative to the config file or in the registry).
-COMMON_WINDOWS_PATHS: dict[str, tuple[str, ...]] = {
-    "mpv_path": (
-        "C:/mpv/mpv.exe",
-        "C:/Program Files/mpv/mpv.exe",
-    ),
-    "ytdlp_path": ("C:/mpv/yt-dlp.exe",),
-}
+# Only relevant on Windows; guarded so Linux builds are unaffected.
+COMMON_WINDOWS_PATHS: dict[str, tuple[str, ...]] = {}
+if os.name == "nt":
+    COMMON_WINDOWS_PATHS = {
+        "mpv_path": (
+            "C:/mpv/mpv.exe",
+            "C:/Program Files/mpv/mpv.exe",
+        ),
+        "ytdlp_path": ("C:/mpv/yt-dlp.exe",),
+    }
 
 
 def _is_placeholder(value: str) -> bool:
