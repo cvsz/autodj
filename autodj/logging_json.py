@@ -32,15 +32,38 @@ class JsonFormatter(logging.Formatter):
     }
     """
 
-    # Standard fields that are always included
+    # Standard fields that are always included (JSON output key names) plus the
+    # LogRecord attribute names that must never leak into JSON output.
     STANDARD_FIELDS = {
+        # JSON output key names:
         "timestamp",
         "level",
         "logger",
         "message",
-        "module",
         "function",
         "line",
+        # LogRecord attribute names (excluded so they don't pollute output):
+        "name",
+        "msg",
+        "args",
+        "levelname",
+        "levelno",
+        "pathname",
+        "filename",
+        "module",
+        "lineno",
+        "funcName",
+        "created",
+        "msecs",
+        "relativeCreated",
+        "thread",
+        "threadName",
+        "processName",
+        "process",
+        "taskName",
+        "exc_info",
+        "exc_text",
+        "stack_info",
     }
 
     def __init__(

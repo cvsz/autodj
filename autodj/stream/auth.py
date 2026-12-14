@@ -277,7 +277,7 @@ def authorize(
         return True
     try:
         claims = manager.validate_token(token)
-    except AuthError:
+    except (AuthError, ValueError):
         return False
     if action == "publish":
         return manager.can_publish_from_ip(claims, stream_id, ip)

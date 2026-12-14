@@ -283,8 +283,11 @@ class _ConfigFileHandler(FileSystemEventHandler):
             self._last_event_time = time.monotonic() * 1000
 
     def on_moved(self, event: FileSystemEvent) -> None:
-        # Handle atomic writes (write to .tmp then rename)
+        # Handle atomic writes (write to .tmp then rename).  The destination is
+        # the real target path: schedule a reload for it rather than relying on
+        # _handle_event, which re-checks event.src_path (the old .tmp name).
         if event.is_directory:
             return
         if hasattr(event, "dest_path") and self._should_handle(event.dest_path):
-            self._handle_event(event)
+            self._schedule_reload()
+            self._last_event_time = time.monotonic() * 1000

@@ -84,6 +84,8 @@ def load_playlist(path: str) -> list[Track]:
                 )
                 continue
             dur = e.get("duration")
+            if isinstance(dur, bool):
+                dur = None  # booleans are not durations
             t = Track(
                 src,
                 str(e.get("title") or src),

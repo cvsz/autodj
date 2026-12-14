@@ -81,6 +81,7 @@ class YouTubeAdapter(StreamAdapter):
             raise AdapterError("youtube probe_account email is required")
 
         # Try to use login manager for token refresh
+        self._refresh_token = refresh_token
         if self._login_manager:
             try:
                 self._access_token = self._login_manager.get_youtube_access_token(username)

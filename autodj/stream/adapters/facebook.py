@@ -185,10 +185,14 @@ class FacebookAdapter(StreamAdapter):
                         raw=comment,
                     )
 
-                # Pagination cursor
-                paging = data.get("paging", {})
-                cursors = paging.get("cursors", {})
-                self._comment_cursor = cursors.get("after")
+                # Pagination cursor - preserve the previous cursor when the
+                # response omits `after` (Graph returns no paging block when
+                # there are no new comments); otherwise we'd re-fetch page 1
+                # and re-deliver every comment on each poll cycle.
+                cursors = (data.get("paging", {}) or {}).get("cursors", {})
+                new_cursor = cursors.get("after")
+                if new_cursor:
+                    self._comment_cursor = new_cursor
 
                 time.sleep(self._poll_interval)
 
