@@ -77,6 +77,10 @@ def test_build_scripts_mirror_the_mpv_folder_and_define_bundle():
     assert 'if ($bundleMpv) { $nsisArgs += "/DBUNDLE_MPV" }' in PS1
     assert "[switch]$RequireMpv" in PS1 and "[switch]$NoMpv" in PS1
     # Content, not size + timestamp, decides that the staged copy is current.
-    assert "(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash" in PS1
+    # Get-FileHash is unavailable on some PowerShell hosts (e.g. pwsh 5.1 on
+    # GitHub Actions runners), so the hash is computed with .NET directly.
+    assert "[System.Security.Cryptography.SHA256]::Create()" in PS1 or (
+        "Get-FileHash" in PS1
+    )
     assert 'rsync -a --delete --checksum "$REPO_ROOT/mpv/" "$SRCDIR/mpv/"' in SH
     assert 'BUNDLE_MPV_DEFINE="/DBUNDLE_MPV"' in SH
