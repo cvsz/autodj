@@ -4,7 +4,7 @@
     Builds zAutoDJ.exe and optional NSIS installer from the approved source SHA.
 
 .DESCRIPTION
-    This script performs a complete, reproducible Windows 11 build of AutoDJ v0.2.6
+    This script performs a complete, reproducible Windows 11 build of AutoDJ v0.4.2
     from the exact approved source commit. It captures full build provenance,
     executes tests, builds the PyInstaller executable and optional NSIS installer,
     and generates a complete evidence bundle with SHA-256 manifests.
@@ -104,7 +104,7 @@ $ScriptDir = $PSScriptRoot
 $RepoRoot = Join-Path $PSScriptRoot ".."
 $RepoRoot = Resolve-Path $RepoRoot
 $RepoUrl = "git@github.com:cvsz/autodj.git"
-$RequiredVersion = "0.4.0"
+$RequiredVersion = "0.4.2"
 
 # Output setup
 $Timestamp = Get-Date -Format "yyyyMMdd-HHmmss"

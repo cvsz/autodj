@@ -13,6 +13,11 @@ SRCDIR="${2:-dist}"
 OUTDIR="${3:-dist}"
 NSIS_PATH="${NSIS_PATH:-$HOME/.wine/drive_c/NSIS/makensis.exe}"
 WINE_BIN="${WINE_BIN:-$(command -v wine || command -v wine64 || true)}"
+GEN_PYTHON="${GEN_PYTHON:-$(command -v python3 || command -v python || true)}"
+if [[ -z "$GEN_PYTHON" ]]; then
+    echo "ERROR: python3/python not found on PATH"
+    exit 1
+fi
 
 echo "=========================================="
 echo "AutoDJ - NSIS Installer Builder (Linux/WSL)"
