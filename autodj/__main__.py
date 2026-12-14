@@ -617,7 +617,7 @@ def _start_stream_infrastructure(cfg, eng):
     mgr = AdapterManager(
         config=cfg,
         registry=registry,
-        command_callback=eng._dispatch_chat,
+        command_callback=eng.ingest_chat,
         auth_manager=auth_manager,
     )
     mgr.start()

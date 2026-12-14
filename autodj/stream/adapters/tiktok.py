@@ -160,9 +160,7 @@ class TikTokAdapter(StreamAdapter):
         except Exception as exc:  # noqa: BLE001 - background thread must not raise
             self._run_error = exc
             self._set_state(AdapterState.ERROR)
-            _LOG.error(
-                "tiktok client stopped with error (stream %s): %s", self.stream_id, exc
-            )
+            _LOG.error("tiktok client stopped with error (stream %s): %s", self.stream_id, exc)
 
     def messages(self) -> Iterator[ChatMessage]:
         """Yield incoming TikTok Live chat comments."""

@@ -112,6 +112,10 @@ def request(name: str, data: bytes, timeout: float, done: Callable[[bytes], bool
                 if not k.ReadFile(h, chunk, avail.value, ctypes.byref(got), None):
                     raise PipeError(ctypes.get_last_error(), f"cannot read {name}")  # type: ignore[attr-defined]
                 response += chunk.raw[: got.value]
+                # Never let a chatty peer blow past the deadline: check it on
+                # every iteration, not only when the pipe goes quiet.
+                if time.monotonic() >= deadline:
+                    return None
                 continue
             if time.monotonic() >= deadline:
                 return None

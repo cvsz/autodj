@@ -273,7 +273,7 @@ def authorize(
     """
     if manager is None:
         return True
-    if not token and action == "play" and manager.allow_anonymous():
+    if not token and manager.allow_anonymous():
         return True
     try:
         claims = manager.validate_token(token)

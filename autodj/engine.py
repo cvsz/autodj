@@ -1542,6 +1542,17 @@ class Engine:
         else:
             self._handle_room_message(msg)
 
+    def ingest_chat(self, msg: ChatMessage) -> None:
+        """Ingest one inbound chat event with echo/own-nick filtering.
+
+        Single filter point used by both the engine's ``_chat_loop`` and the
+        ``AdapterManager`` message loop, so the bot never acts on its own
+        echoed posts no matter which platform the line arrived from.
+        """
+        if self._should_ignore_message(msg):
+            return
+        self._dispatch_chat(msg)
+
     def _is_duplicate_message(self, msg: ChatMessage) -> bool:
         """Return True if *msg* is a duplicate of a recently processed line.
 
