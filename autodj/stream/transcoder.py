@@ -293,7 +293,7 @@ class Worker:
         bitrate = str(profile.bitrate)
         bufsize = str(profile.bitrate * 2)
         args = [
-            self.encoder,
+            self.config.ffmpeg_path,
             "-hide_banner",
             "-loglevel",
             "warning",

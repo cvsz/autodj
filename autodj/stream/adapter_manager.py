@@ -51,12 +51,16 @@ class AdapterManager:
         auth_manager: Optional[AuthManager] = None,
         probe_store: Optional[ProbeAccountStore] = None,
         login_manager: Optional[ProbeLoginManager] = None,
+        camfrog_reader=None,
+        camfrog_sender=None,
     ) -> None:
         self.config = config
         self.registry = registry
         self.command_callback = command_callback
         self.auth_manager = auth_manager
         self.probe_store = probe_store
+        self._camfrog_reader = camfrog_reader
+        self._camfrog_sender = camfrog_sender
         # Conditional expression binds looser than `or`: the old form dropped an
         # explicitly injected login_manager whenever probe_store was None.
         self.login_manager = login_manager or (
@@ -169,8 +173,8 @@ class AdapterManager:
     def _make_camfrog(
         self, platform_cfg: dict, stream_id: str, probe_account: dict
     ) -> Optional[StreamAdapter]:
-        chat_reader = getattr(self.config, "_ui_reader", None)
-        chat_sender = getattr(self.config, "_ui_sender", None)
+        chat_reader = self._camfrog_reader
+        chat_sender = self._camfrog_sender
         if chat_reader is None or chat_sender is None:
             _LOG.warning("camfrog adapter skipped: UIA reader/sender not configured")
             return None

@@ -9,7 +9,6 @@ from __future__ import annotations
 import json
 import logging
 import sys
-import time
 from typing import Any, Optional
 
 from .config import Config
@@ -89,14 +88,17 @@ class JsonFormatter(logging.Formatter):
         return json.dumps(log_entry, ensure_ascii=False, separators=(",", ":"))
 
     def _format_timestamp(self, created: float) -> str:
-        """Format timestamp according to timestamp_format."""
+        """Format timestamp according to timestamp_format.
+
+        ISO 8601 output always carries a UTC offset (e.g. ``+07:00``) so log
+        aggregators can unambiguously place events across hosts and DST
+        boundaries.
+        """
         if self.timestamp_format == "epoch":
             return str(created)
-        # ISO 8601 with microseconds
-        return (
-            time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(created))
-            + f".{int(created * 1_000_000) % 1_000_000:06d}"
-        )
+        from datetime import datetime
+
+        return datetime.fromtimestamp(created).astimezone().isoformat()
 
     def _add_extra_fields(self, log_entry: dict[str, Any], record: logging.LogRecord) -> None:
         """Add extra fields from LogRecord to log entry."""

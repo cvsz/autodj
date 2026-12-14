@@ -163,9 +163,23 @@ class TikTokAdapter(StreamAdapter):
             _LOG.error("tiktok client stopped with error (stream %s): %s", self.stream_id, exc)
 
     def messages(self) -> Iterator[ChatMessage]:
-        """Yield incoming TikTok Live chat comments."""
+        """Yield incoming TikTok Live chat comments.
+
+        When the background client thread dies (room closed / network drop),
+        we end the generator so the manager's reconnect loop can re-establish
+        the connection instead of silently draining an empty list forever.
+        """
         self._set_state(AdapterState.CONNECTED)
         while not self._is_closed():
+            # If the client thread died, signal terminal failure by returning:
+            # the manager will reconnect us.
+            if self._run_thread is not None and not self._run_thread.is_alive():
+                _LOG.warning(
+                    "tiktok client thread is dead (stream %s); ending generator so "
+                    "the manager can reconnect",
+                    self.stream_id,
+                )
+                return
             # Drain the incoming queue
             with self._incoming_lock:
                 messages = list(self._incoming)

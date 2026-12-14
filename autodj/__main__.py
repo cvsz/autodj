@@ -619,6 +619,8 @@ def _start_stream_infrastructure(cfg, eng):
         registry=registry,
         command_callback=eng.ingest_chat,
         auth_manager=auth_manager,
+        camfrog_reader=eng.adapter,
+        camfrog_sender=eng.adapter,
     )
     mgr.start()
 
