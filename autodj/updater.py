@@ -535,14 +535,18 @@ class Updater:
         # path (e.g. a Thai user profile) was mangled under the OEM codepage.
         # Paths inside ( ... ) blocks are always quoted: an unquoted ")" such
         # as "Program Files (x86)" closed the block early and broke the script.
+        # Kill only THIS process by PID (not /im which kills every zAutoDJ.exe,
+        # including unrelated instances running with different configs).
+        my_pid = os.getpid()
         lines = [
             "@echo off",
             "chcp 65001 >nul",
             "setlocal",
+            "set PID=%d" % my_pid,
             "echo AutoDJ update: applying version %s..." % safe_tag,
             'if not exist "%s" (echo ERROR: "%s" not found & goto end)'
             % (_bat(new_exe), _bat(new_exe)),
-            'taskkill /f /im "%s" >nul 2>&1' % _bat(exe.name),
+            "taskkill /f /PID %PID% >nul 2>&1",
             "timeout /t 2 /nobreak >nul",
             'if exist "%s" del "%s"' % (_bat(old), _bat(old)),
             'ren "%s" "%s" || (echo ERROR: cannot rename running exe & goto end)'

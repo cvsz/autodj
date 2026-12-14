@@ -610,13 +610,15 @@ class MpvPlayer:
                 clip.wait()
                 log.warning("TTS clip did not finish within %.0fs: stopped", timeout)
         finally:
-            # Restore music volume while the clip's IPC is still live.
-            if ducked and restore_volume is not None:
-                # security review: argv list without shell; executable is sys.executable or a resolved, configured tool path
-                self.set_volume(int(restore_volume))
+            # Restore the music IPC *before* setting volume so set_volume()
+            # targets the music pipe, not the clip's pipe.  Without this the
+            # music volume stays ducked after a TTS clip finishes.
             with self._lock:
                 if self._ipc == clip_ipc:
                     self._ipc = old_ipc
+            if ducked and restore_volume is not None:
+                # security review: argv list without shell; executable is sys.executable or a resolved, configured tool path
+                self.set_volume(int(restore_volume))
             try:
                 os.remove(clip_logf)
             except OSError:

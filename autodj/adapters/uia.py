@@ -321,7 +321,7 @@ class UiaAdapter(ChatAdapter):
             cfg.window_exclude_re,
             cfg.room,
             cfg.window_index,
-            30,
+            2,  # fail fast: ReattachingAdapter retries every 15 s; no need to block 30 s at startup
             cfg.process_re,
         )
         if c is None:

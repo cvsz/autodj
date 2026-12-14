@@ -13,7 +13,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from urllib.parse import urlparse
 
-from .models import Track, YtdlpMissingError
+from .exceptions import YtdlpMissingError
+from .models import Track
 from .paths import resolve_executable
 
 
@@ -338,7 +339,7 @@ def local_track(path, requester: str = "AutoDJ") -> Track:
         pass  # mutagen not installed; fall back to filename
     # security review: any metadata error: fall back to filename, never crash the folder scan
     except Exception:  # nosec B110  # noqa: S110, BLE001
-        pass
+        log.debug("metadata extraction failed for %s, falling back to filename", p)
 
     # Cache the result (even if fallback to filename)
     try:

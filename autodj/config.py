@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import difflib
 import logging
+import os
 import re
 import tomllib
 from dataclasses import dataclass, field, fields
@@ -413,6 +414,15 @@ class Config:
                 data = tomllib.loads(text)
             except tomllib.TOMLDecodeError as ex:
                 raise ConfigError(_syntax_message(p, text, ex)) from None
+        # Secrets (webhook_secret, ai_api_key) are never persisted to config.toml.
+        # Resolve them from environment variables at load time so they never touch disk.
+        for _env_var, _field in (
+            ("AUTODJ_WEBHOOK_SECRET", "webhook_secret"),
+            ("AUTODJ_AI_API_KEY", "ai_api_key"),
+        ):
+            _val = os.environ.get(_env_var)
+            if _val:
+                data[_field] = _val
         # Convert an inline TOML table for message_style into a MessageStyle instance
         # so the dataclass field receives the right type (tomllib yields plain dicts).
         if "message_style" in data and isinstance(data["message_style"], dict):
@@ -542,7 +552,7 @@ def _type_name(v) -> str:
     }.get(type(v), type(v).__name__)
 
 
-def _validate(cfg: Config, data: dict, where: str) -> None:
+def _validate(cfg: Config, data: dict, where: str) -> None:  # noqa: C901
     defaults = Config()
     for f in fields(Config):
         if f.name not in data:
@@ -564,6 +574,16 @@ def _validate(cfg: Config, data: dict, where: str) -> None:
     cfg.prefix = cfg.prefix.strip()
     cfg.admins = [a.strip() for a in cfg.admins if a.strip()]
     cfg.blocked_users = [a.strip() for a in cfg.blocked_users if a.strip()]
+
+    # Secrets must meet minimum strength if configured (HMAC-SHA256 key >= 16 chars).
+    # webhook_secret and ai_api_key are resolved from env at load time; validate here too.
+    for _secret_field in ("webhook_secret", "ai_api_key"):
+        _val = getattr(cfg, _secret_field, "") or ""
+        if _val and len(_val) < 16:
+            raise ConfigError(
+                f"{where}: '{_secret_field}' must be at least 16 characters when set; "
+                f"got {len(_val)}"
+            )
 
     # Validate multi-platform streaming config
     streams_cfg = data.get("streams", {})

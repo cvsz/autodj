@@ -26,12 +26,21 @@ import time
 from collections.abc import Iterator
 from typing import Optional
 
-import requests
-
 from ..probe_login import ProbeLoginError
 from .base import AdapterError, AdapterState, ChatMessage, StreamAdapter
 
 _LOG = logging.getLogger("autodj.stream")
+
+
+def _requests():
+    """Lazy import of ``requests`` so the module imports without it installed."""
+    try:
+        import requests
+    except ImportError as exc:
+        raise AdapterError(
+            "facebook adapter needs the 'requests' package: pip install requests"
+        ) from exc
+    return requests
 
 
 class FacebookAdapter(StreamAdapter):
@@ -57,7 +66,7 @@ class FacebookAdapter(StreamAdapter):
         self._live_video_id: Optional[str] = None
         self._comment_cursor: Optional[str] = None
         self._poll_interval = 10.0  # seconds between polls
-        self._session = requests.Session()
+        self._session = _requests().Session()
         self._session.headers.update({"User-Agent": "AutoDJ/0.4.0 (facebook-live-adapter)"})
         self._login_manager = login_manager
 

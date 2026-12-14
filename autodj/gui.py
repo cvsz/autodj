@@ -137,8 +137,10 @@ def _append_remaining_keys(lines: list[str], cfg: object) -> None:
     log_json* to their defaults.  This keeps the file complete.
     """
     emitted = {ln.split(" =", 1)[0] for ln in lines if " = " in ln}
+    # Secrets are never persisted to disk: resolve from environment at load time.
+    secret_fields = {"webhook_secret", "ai_api_key"}
     for f in dataclasses.fields(cfg):  # type: ignore[arg-type]
-        if f.name in emitted or f.name == "message_style":
+        if f.name in emitted or f.name == "message_style" or f.name in secret_fields:
             continue
         val = _toml_value(getattr(cfg, f.name))
         if val is not None:
@@ -4139,8 +4141,9 @@ class App(tk.Tk):
             lines.append(f"webhook_enabled = {str(cfg.webhook_enabled).lower()}")
             lines.append(f"webhook_host = {_toml_str(cfg.webhook_host)}")
             lines.append(f"webhook_port = {cfg.webhook_port}")
-            # webhook_secret (like ai_api_key) is persisted by the generic
-            # remaining-keys loop below; config.toml is git-ignored local data.
+            # webhook_secret / ai_api_key are NOT persisted: resolved from
+            # environment variables at Config.load() time. They must be set via
+            # AUTODJ_WEBHOOK_SECRET / AUTODJ_AI_API_KEY, never in config.toml.
             lines.append(f"webhook_rate_limit_per_ip = {cfg.webhook_rate_limit_per_ip}")
             lines.append(f"webhook_cors_origins = {_toml_list(cfg.webhook_cors_origins)}")
 
@@ -4182,8 +4185,12 @@ class App(tk.Tk):
                     shutil.copyfile(p, p.with_name(p.name + ".bak"))
                 tmp = p.with_name(p.name + ".tmp")
                 tmp.write_text(new_text, "utf-8")
-                if os.name != "nt":  # config may hold webhook_secret / ai_api_key
+                # config.toml may hold webhook_secret / ai_api_key: restrict to
+                # owner read/write on every platform (not just POSIX).
+                try:
                     os.chmod(tmp, 0o600)
+                except OSError:
+                    pass
                 os.replace(tmp, p)
             except (OSError, PermissionError):
                 from .paths import user_app_dir
@@ -4197,8 +4204,10 @@ class App(tk.Tk):
                     )
                 tmp = app_cfg_path.with_name(app_cfg_path.name + ".tmp")
                 tmp.write_text(new_text, "utf-8")
-                if os.name != "nt":  # config may hold webhook_secret / ai_api_key
+                try:
                     os.chmod(tmp, 0o600)
+                except OSError:
+                    pass
                 os.replace(tmp, app_cfg_path)
                 p = app_cfg_path
                 # Remember the writable location so subsequent saves don't keep trying

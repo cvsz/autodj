@@ -108,7 +108,7 @@ def save(path: str, messages: list[str]) -> list[str]:
             bak = target.with_name(target.name + ".bak")
             bak.write_bytes(target.read_bytes())
         os.replace(tmp, target)
-    except BaseException:
+    except Exception:
         try:
             os.unlink(tmp)
         except OSError:
