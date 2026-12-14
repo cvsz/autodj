@@ -22,7 +22,6 @@ SKIP_DIRS = {
     "evidence",
     "artifacts",
     "cert",
-    "rea",
 }
 # Secrets and per-installation user data must never ship (dot-files are skipped too).
 SKIP_FILES = {

@@ -56,19 +56,20 @@ _IDLE_MAX_WAIT_S = 30.0
 
 def _idle_seconds() -> float:
     """Seconds since the last keyboard/mouse input on this desktop (inf if unknown)."""
-    import ctypes
-    from ctypes import wintypes
-
-    class _LastInputInfo(ctypes.Structure):
-        _fields_ = [("cbSize", wintypes.UINT), ("dwTime", wintypes.DWORD)]
-
     try:
+        import ctypes
+        from ctypes import wintypes  # absent outside Windows (ValueError on Linux)
+
+        class _LastInputInfo(ctypes.Structure):
+            _fields_ = [("cbSize", wintypes.UINT), ("dwTime", wintypes.DWORD)]
+
         info = _LastInputInfo()
         info.cbSize = ctypes.sizeof(info)
         if not ctypes.windll.user32.GetLastInputInfo(ctypes.byref(info)):  # type: ignore[attr-defined]
             return float("inf")
         now = ctypes.windll.kernel32.GetTickCount() & 0xFFFFFFFF  # type: ignore[attr-defined]
-    except (AttributeError, OSError):  # not Windows / API unavailable: never block sends
+    except (AttributeError, ImportError, OSError, ValueError):
+        # not Windows / API unavailable: never block sends
         return float("inf")
     return ((now - info.dwTime) & 0xFFFFFFFF) / 1000.0
 

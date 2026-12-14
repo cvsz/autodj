@@ -20,6 +20,7 @@ from autodj.textutil import safe_print
 MODULES = [
     "autodj.stream.adapter_manager",
     "autodj.stream.adapters.composite",
+    "autodj.stream.recorder",
     "autodj.stream.transcoder",
     "autodj.stream.adapters.tiktok",
     "autodj.stream.adapters.facebook",

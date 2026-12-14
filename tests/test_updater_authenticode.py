@@ -25,6 +25,13 @@ PINNED = next(iter(TRUSTED_SIGNER_THUMBPRINTS))
 class _Resp(io.BytesIO):
     status = 200
 
+    def __init__(self, data, url="https://github.com/cvsz/autodj/x"):
+        super().__init__(data)
+        self.url = url  # urlopen responses expose the final (post-redirect) URL
+
+    def geturl(self):
+        return self.url
+
     def __enter__(self):
         return self
 
@@ -77,6 +84,16 @@ def test_non_exe_assets_skip_the_signature_check(tmp_path):
     up.verify_signature = lambda p: pytest.fail("non-exe must not be Authenticode-checked")
     with patch("autodj.updater.urlopen", return_value=_Resp(data)):
         assert up.download_asset(_asset(data), tmp_path / "notes.txt") is True
+
+
+def test_redirect_off_github_is_rejected(tmp_path):
+    """urlopen follows redirects: the final URL must still be github.com."""
+    data = b"MZ-redirected"
+    up = _up()
+    evil = _Resp(data, url="https://evil.example/x")
+    with patch("autodj.updater.urlopen", return_value=evil):
+        assert up.download_asset(_asset(data), tmp_path / "AutoDJ.next.exe") is False
+    assert not (tmp_path / "AutoDJ.next.exe").exists()
 
 
 def _fake_ps(stdout: str):

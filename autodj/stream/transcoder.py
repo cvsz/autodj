@@ -400,8 +400,17 @@ class Worker:
         error: str,
         ffmpeg_output: str,
     ) -> None:
-        # Placeholder for injected logging.
-        pass
+        # Keep only the tail: ffmpeg can emit thousands of lines and the end
+        # carries the actual failure reason.
+        tail = "\n".join(ffmpeg_output.strip().splitlines()[-20:])
+        _LOG.error(
+            "%s (job=%s profile=%s): %s%s",
+            msg,
+            job_id,
+            profile,
+            error,
+            f"\nffmpeg output:\n{tail}" if tail else "",
+        )
 
     def get_stats(self) -> WorkerStats:
         with self._lock:
@@ -460,7 +469,7 @@ class Manager:
         self._started = False
         self._stopped = False
         self._encoder = encoder
-        self._logger = None  # placeholder
+        self._logger = _LOG  # module logger; callers may still inject a custom one
 
     # ------------------------------------------------------------------
     # Public API

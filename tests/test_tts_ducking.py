@@ -60,7 +60,8 @@ def test_tts_ducks_music_volume_real_player():
         with patch("tempfile.gettempdir", return_value="/tmp"):
             eng.speak("test")
 
-    # Wait for the job to complete
+    # Wait for the job to complete: TTS runs on its dedicated executor
+    eng._tts_exec.shutdown(wait=True)
     eng.exec.shutdown(wait=True)
 
     # Verify volume calls

@@ -25,6 +25,13 @@ def _cfg(**kw):
 class _Resp(io.BytesIO):
     status = 200
 
+    def __init__(self, data, url="https://github.com/cvsz/autodj/x"):
+        super().__init__(data)
+        self.url = url  # urlopen responses expose the final (post-redirect) URL
+
+    def geturl(self):
+        return self.url
+
     def __enter__(self):
         return self
 

@@ -416,13 +416,7 @@ class Config:
                 raise ConfigError(_syntax_message(p, text, ex)) from None
         # Secrets (webhook_secret, ai_api_key) are never persisted to config.toml.
         # Resolve them from environment variables at load time so they never touch disk.
-        for _env_var, _field in (
-            ("AUTODJ_WEBHOOK_SECRET", "webhook_secret"),
-            ("AUTODJ_AI_API_KEY", "ai_api_key"),
-        ):
-            _val = os.environ.get(_env_var)
-            if _val:
-                data[_field] = _val
+        _apply_env_secret_overrides(data)
         # Convert an inline TOML table for message_style into a MessageStyle instance
         # so the dataclass field receives the right type (tomllib yields plain dicts).
         if "message_style" in data and isinstance(data["message_style"], dict):
@@ -552,6 +546,30 @@ def _type_name(v) -> str:
     }.get(type(v), type(v).__name__)
 
 
+def _apply_env_secret_overrides(data: dict) -> None:
+    """Overlay secrets from environment variables; config.toml never stores them."""
+    for _env_var, _field in (
+        ("AUTODJ_WEBHOOK_SECRET", "webhook_secret"),
+        ("AUTODJ_AI_API_KEY", "ai_api_key"),
+    ):
+        _val = os.environ.get(_env_var)
+        if _val:
+            data[_field] = _val
+    # Stream auth credentials follow the same environment-only rule.
+    _streams_data = data.get("streams")
+    if isinstance(_streams_data, dict):
+        _auth_data = _streams_data.get("auth")
+        if isinstance(_auth_data, dict):
+            _stream_secret = os.environ.get("AUTODJ_STREAM_JWT_SECRET")
+            if _stream_secret:
+                _auth_data["jwt_secret"] = _stream_secret
+            _stream_keys = os.environ.get("AUTODJ_STREAM_API_KEYS")
+            if _stream_keys:
+                _auth_data["api_keys"] = [
+                    _k.strip() for _k in _stream_keys.split(",") if _k.strip()
+                ]
+
+
 def _validate(cfg: Config, data: dict, where: str) -> None:  # noqa: C901
     defaults = Config()
     for f in fields(Config):
@@ -629,6 +647,10 @@ def _validate_streams(streams_cfg: dict, where: str) -> None:
     if not isinstance(enabled, bool):
         raise ConfigError(f"{where}: 'streams.enabled' must be true/false")
 
+    # Auth is validated even while streaming is disabled: enabling auth without
+    # credentials must fail closed before an operator flips streams.enabled.
+    _validate_streams_auth(streams_cfg.get("auth", {}), where)
+
     if not enabled:
         return  # nothing more to validate when disabled
 
@@ -640,7 +662,6 @@ def _validate_streams(streams_cfg: dict, where: str) -> None:
     if not isinstance(registry_ttl, (int, float)) or registry_ttl <= 0:
         raise ConfigError(f"{where}: 'streams.registry_ttl_seconds' must be > 0")
 
-    _validate_streams_auth(streams_cfg.get("auth", {}), where)
     _validate_streams_platforms(streams_cfg.get("platforms", {}), where)
     _validate_streams_recorder(streams_cfg.get("recorder", {}), where)
     _validate_streams_transcoder(streams_cfg.get("transcoder", {}), where)
@@ -649,6 +670,9 @@ def _validate_streams(streams_cfg: dict, where: str) -> None:
 def _validate_streams_auth(auth_cfg: dict, where: str) -> None:
     if not isinstance(auth_cfg, dict):
         return
+    enable = auth_cfg.get("enable", False)
+    if not isinstance(enable, bool):
+        raise ConfigError(f"{where}: 'streams.auth.enable' must be true/false")
     jwt_secret = auth_cfg.get("jwt_secret", "")
     if jwt_secret and len(jwt_secret) < 32:
         raise ConfigError(f"{where}: 'streams.auth.jwt_secret' must be at least 32 characters")
@@ -658,6 +682,17 @@ def _validate_streams_auth(auth_cfg: dict, where: str) -> None:
     for key in api_keys:
         if not isinstance(key, str) or len(key) < 16:
             raise ConfigError(f"{where}: each 'streams.auth.api_keys' entry must be >= 16 chars")
+    # Fail closed: enabling auth without usable credentials must not start
+    # unauthenticated streaming.
+    if enable:
+        if not jwt_secret:
+            raise ConfigError(
+                f"{where}: 'streams.auth.jwt_secret' is required when streams.auth.enable = true"
+            )
+        if not api_keys:
+            raise ConfigError(
+                f"{where}: 'streams.auth.api_keys' must not be empty when streams.auth.enable = true"
+            )
 
 
 def _validate_streams_platforms(platforms_cfg: dict, where: str) -> None:

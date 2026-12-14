@@ -14,6 +14,7 @@ TikTok, Facebook) for later review or rebroadcast.
 from __future__ import annotations
 
 import contextlib
+import logging
 import os
 import signal
 import subprocess  # nosec B404
@@ -26,6 +27,8 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from .stream_id import validate_stream_id
+
+_LOG = logging.getLogger("autodj.stream")
 
 
 class RecorderError(Exception):
@@ -128,7 +131,7 @@ class RecorderManager:
         self._config_path = str(root)
         self._ffmpeg_path = resolved
         self._max_active = max_active
-        self._logger = None  # placeholder; callers can inject logging
+        self._logger = _LOG  # module logger; callers may still inject a custom one
         self._recordings: dict[str, Recording] = {}
         self._history: list[Recording] = []
         self._lock = threading.RLock()
@@ -168,37 +171,47 @@ class RecorderManager:
                 start_time=now,
                 state=_STATE_STARTING,
             )
-            cmd = subprocess.Popen(  # nosec B603
-                [
-                    self._ffmpeg_path,
-                    "-hide_banner",
-                    "-loglevel",
-                    "error",
-                    "-nostdin",
-                    "-i",
-                    input_url,
-                    "-c:v",
-                    "copy",
-                    "-c:a",
-                    "copy",
-                    "-f",
-                    "mp4",
-                    output_path,
-                ],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.PIPE,
-            )
+            try:
+                # Popen starts the process in its constructor; there is no start().
+                cmd = subprocess.Popen(  # nosec B603
+                    [
+                        self._ffmpeg_path,
+                        "-hide_banner",
+                        "-loglevel",
+                        "error",
+                        "-nostdin",
+                        "-i",
+                        input_url,
+                        "-c:v",
+                        "copy",
+                        "-c:a",
+                        "copy",
+                        "-f",
+                        "mp4",
+                        output_path,
+                    ],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.PIPE,
+                )
+            except OSError as exc:
+                raise RecorderError(f"failed to start ffmpeg: {exc}") from exc
             stderr_buf = _LimitedBuffer()
-            # Capture stderr in a background thread so Popen.communicate()
-            # isn't needed (we wait on the process directly).
             rec._cmd = cmd  # type: ignore[attr-defined]
             rec._stderr_buf = stderr_buf  # type: ignore[attr-defined]
             rec._stop_requested = False  # type: ignore[attr-defined]
+            rec.on_complete = on_complete  # type: ignore[attr-defined]
 
             if existing is not None and existing is not rec:
                 self._archive_history(existing)
             self._recordings[stream_id] = rec
 
+        # Drain stderr or ffmpeg blocks once the OS pipe buffer fills.
+        if cmd.stderr is not None:
+            threading.Thread(
+                target=self._drain_stderr,
+                args=(cmd.stderr, stderr_buf),
+                daemon=True,
+            ).start()
         thread = threading.Thread(target=self._run_recording, args=(rec, stderr_buf), daemon=True)
         thread.start()
 
@@ -327,23 +340,34 @@ class RecorderManager:
         if len(self._history) > _MAX_RECORDING_HISTORY:
             self._history = self._history[-_MAX_RECORDING_HISTORY:]
 
+    @staticmethod
+    def _drain_stderr(stream, buf: _LimitedBuffer) -> None:
+        """Copy ffmpeg stderr into the bounded buffer until the process exits."""
+        try:
+            while True:
+                chunk = stream.read(4096)
+                if not chunk:
+                    break
+                buf.write(chunk)
+        except (OSError, ValueError):
+            pass
+        finally:
+            try:
+                stream.close()
+            except (OSError, ValueError):
+                pass
+
     def _run_recording(
         self,
         rec: Recording,
         stderr_buf: _LimitedBuffer,
     ) -> None:
         cmd = rec._cmd  # type: ignore[attr-defined]
-        try:
-            cmd.start()
-        except OSError as exc:
-            self._finish_recording(rec, exc, stderr_buf.string())
-            return
-
         with self._lock:
             current = self._recordings.get(rec.stream_id)
             if current is rec:
                 rec.state = _STATE_RECORDING
-                rec._process = cmd.process  # type: ignore[attr-defined]
+                rec._process = cmd  # type: ignore[attr-defined]
             stop_requested = rec._stop_requested  # type: ignore[attr-defined]
             process = rec._process  # type: ignore[attr-defined]
 
@@ -405,7 +429,6 @@ class RecorderManager:
             output_path = rec.output_path
             duration = rec.duration
             size = rec.size
-            self._lock.release()
 
         if process_error is not None:
             if self._logger:

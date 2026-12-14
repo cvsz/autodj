@@ -606,8 +606,12 @@ def _start_stream_infrastructure(cfg, eng):
                 api_keys=auth_cfg.get("api_keys", []),
                 allow_anonymous=auth_cfg.get("allow_anonymous", False),
             )
-        except Exception as exc:  # auth failure must not crash startup
-            log.warning("stream auth disabled: %s", exc)
+        except Exception as exc:  # fail closed: never run auth-protected streaming without auth
+            log.error("stream auth enabled but failed to initialize: %s", exc)
+            log.error(
+                "multi-platform streaming disabled (fail-closed); fix [streams.auth] or set streams.enabled = false"
+            )
+            return None
 
     # 3. Adapter manager (routes messages through AutoDJ's command system)
     mgr = AdapterManager(

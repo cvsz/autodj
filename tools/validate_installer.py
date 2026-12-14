@@ -165,7 +165,7 @@ def _validate_vbcable_references(content: str) -> list[str]:
     if "VBCABLE_Driver_Pack45" in content:
         errors.append("obsolete VB-CABLE Driver Pack 45 reference")
 
-    if 'File "dist\\\\mpv\\\\vbcable\\\\' in content:
+    if 'File "dist\\mpv\\vbcable\\' in content:
         errors.append("installer references an unstaged bundled VB-CABLE payload")
 
     return errors

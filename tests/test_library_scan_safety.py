@@ -34,6 +34,24 @@ def _sources(tracks) -> list[str]:
     return sorted(t.source for t in tracks)
 
 
+def test_max_dirs_is_one_global_budget(tmp_path):
+    """max_dirs must cap the whole tree, not give every branch its own budget.
+
+    The old code passed the full budget to each parallel child, so depth-d trees
+    could visit max_dirs ** d directories.
+    """
+    root = tmp_path / "root"
+    root.mkdir()
+    _media(str(root), "top.mp3")
+    d1 = root / "d1"
+    nested = d1 / "nested"
+    nested.mkdir(parents=True)
+    _media(str(nested), "deep.mp3")
+
+    # One directory slot: root spends it entering d1, so nested is not entered.
+    assert _sources(scan_folder(str(root), max_dirs=1)) == [str(root / "top.mp3")]
+
+
 def test_scan_skips_symlinked_directory_outside_root(tmp_path):
     """A symlink to a directory outside the scan root must not be indexed."""
     outside = tmp_path / "outside"

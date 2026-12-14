@@ -18,6 +18,8 @@ WM_SETTEXT = 0x000C
 WM_GETTEXT = 0x000D
 WM_GETTEXTLENGTH = 0x000E
 VK_RETURN, MK_LBUTTON = 0x0D, 0x0001
+SMTO_ABORTIFHUNG = 0x0002
+_SEND_TIMEOUT_MS = 2000
 
 # Chromium-specific: These are often needed for contenteditable editors
 WM_IME_STARTCOMPOSITION = 0x010D
@@ -34,6 +36,16 @@ try:
     U.PostMessageW.restype = w.BOOL
     U.SendMessageW.argtypes = [w.HWND, w.UINT, w.WPARAM, w.LPARAM]
     U.SendMessageW.restype = w.LPARAM
+    U.SendMessageTimeoutW.argtypes = [
+        w.HWND,
+        w.UINT,
+        w.WPARAM,
+        w.LPARAM,
+        w.UINT,
+        w.UINT,
+        ctypes.POINTER(ctypes.c_size_t),
+    ]
+    U.SendMessageTimeoutW.restype = w.LPARAM
     U.GetForegroundWindow.restype = w.HWND
     U.SetForegroundWindow.argtypes = [w.HWND]
     U.IsIconic.argtypes = [w.HWND]
@@ -98,6 +110,16 @@ def _u32():
         u.PostMessageW.restype = w.BOOL
         u.SendMessageW.argtypes = [w.HWND, w.UINT, w.WPARAM, w.LPARAM]
         u.SendMessageW.restype = w.LPARAM
+        u.SendMessageTimeoutW.argtypes = [
+            w.HWND,
+            w.UINT,
+            w.WPARAM,
+            w.LPARAM,
+            w.UINT,
+            w.UINT,
+            ctypes.POINTER(ctypes.c_size_t),
+        ]
+        u.SendMessageTimeoutW.restype = w.LPARAM
         u.GetForegroundWindow.restype = w.HWND
         u.SetForegroundWindow.argtypes = [w.HWND]
         u.IsIconic.argtypes = [w.HWND]
@@ -147,11 +169,29 @@ def _post_message(hwnd: int, msg: int, wp: int = 0, lparam: int = 0) -> bool:
     return bool(U.PostMessageW(hwnd, msg, wp, lparam))
 
 
-def _send_message(hwnd: int, msg: int, wp: int = 0, lparam: int = 0):
-    """Send a message synchronously."""
+def _send_message(hwnd: int, msg: int, wp: int = 0, lparam: int = 0) -> int:
+    """Send a message synchronously, but never block forever on a hung window.
+
+    ``SendMessageW`` has no timeout: when the room window's UI thread was hung
+    the chat-sender thread blocked forever and outgoing chat went silent with
+    no error.  ``SMTO_ABORTIFHUNG`` plus a 2 s timeout returns 0 instead.
+    """
     if U is None:
         return 0
-    return U.SendMessageW(hwnd, msg, wp, lparam)
+    import ctypes
+
+    result = ctypes.c_size_t(0)
+    try:
+        ok = U.SendMessageTimeoutW(
+            hwnd, msg, wp, lparam, SMTO_ABORTIFHUNG, _SEND_TIMEOUT_MS, ctypes.byref(result)
+        )
+    except (AttributeError, OSError):
+        # Older/limited builds without SendMessageTimeoutW: fall back once.
+        return int(U.SendMessageW(hwnd, msg, wp, lparam) or 0)
+    if not ok:
+        log.warning("SendMessageTimeoutW(0x%04X) to hwnd %s timed out or failed", msg, hwnd)
+        return 0
+    return int(result.value)
 
 
 def post_text(
@@ -263,7 +303,7 @@ def post_text_rich(
     if U:
         # Convert to wide string buffer
         buf = ctypes.create_unicode_buffer(clean)
-        result = U.SendMessageW(target, WM_SETTEXT, 0, ctypes.addressof(buf))
+        result = _send_message(target, WM_SETTEXT, 0, ctypes.addressof(buf))
         ok = bool(result)
         time.sleep(0.1)
 

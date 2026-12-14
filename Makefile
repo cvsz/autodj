@@ -21,7 +21,9 @@ PY          ?= python
 #   $env:PATH = "C:\Program Files\Git\usr\bin;$env:PATH"
 #   $env:SHELL = "C:/Program Files/Git/bin/bash.exe"
 #   make build-all
-MPV_BUNDLE_EXE ?= D:/data/autodj-installer/mpv/mpv.exe
+# Repo-relative by default so `make` works on any machine; override with
+# `make MPV_BUNDLE_EXE=/path/to/mpv.exe` when the bundle lives elsewhere.
+MPV_BUNDLE_EXE ?= mpv/mpv.exe
 # Without a POSIX shell, make falls back to cmd.exe: every `2>/dev/null` probe
 # fails, so RUFF came out empty and `make lint` silently ran py_compile only.
 # Warn but do not stop: Windows-only targets (powershell.exe, etc.) still work
@@ -296,7 +298,7 @@ ifeq ($(OS),Windows_NT)
 	powershell.exe -NoProfile -ExecutionPolicy Bypass -File build.ps1 -NoSign $(BUILD_ARGS)
 	@if not exist dist\zAutoDJ.exe (echo ERROR: dist\zAutoDJ.exe not found after build. & exit /b 1)
 	powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "$$s=New-Object -ComObject WScript.Shell; $$e=(Resolve-Path 'dist\zAutoDJ.exe').Path; $$d=(Resolve-Path 'dist').Path; $$c=$$s.CreateShortcut($$d+'\AutoDJ-Check.lnk'); $$c.TargetPath=$$e; $$c.Arguments='--check'; $$c.WorkingDirectory=$$d; $$c.Save(); $$c=$$s.CreateShortcut($$d+'\Start-AutoDJ.lnk'); $$c.TargetPath=$$e; $$c.Arguments='--gui'; $$c.WorkingDirectory=$$d; $$c.Save()" 2>nul
-	mpv\mpv-register.bat /S
+	mpv/mpv-register.bat /S
 	python tools\make_client_shortcuts.py
 	@if exist dist-readme.txt copy dist-readme.txt dist\readme.txt >nul
 	@echo ""
