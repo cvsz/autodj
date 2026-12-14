@@ -12,10 +12,10 @@ dependencies = [
   # (stream/probe_login.py, stream/adapters/facebook.py, stream/probe_account.py);
   # undeclared, a clean install failed with ModuleNotFoundError before main().
   "requests>=2.34.2,<3",
-  "cryptography>=50.0.2",
+  "cryptography>=51.0.1",
   # Stream JWT auth (autodj/stream/auth.py). Optional at import time, but the
   # exe ships the streaming feature, so it must be a real dependency.
-  "PyJWT>=2.8,<3",
+  "PyJWT>=2.15.1,<3",
 ]
 [project.optional-dependencies]
 dev = ["pytest"]
@@ -25,10 +25,10 @@ webhook = [
   # Upper bounds prevent a future major release from silently changing the
   # webhook API in a signed build; yt-dlp is intentionally left unbounded so
   # its extractors can keep up with site changes.
-  "fastapi>=0.165.0,<1",
-  "uvicorn>=0.54.0,<1",
+  "fastapi>=0.167.0,<1",
+  "uvicorn>=0.56.0,<1",
   "pydantic>=2.14.4,<3",
-  "httpx>=0.28.1,<1",
+  "httpx>=0.29.0,<1",
 ]
 [project.scripts]
 camfrog-autodj = "autodj.__main__:main"
