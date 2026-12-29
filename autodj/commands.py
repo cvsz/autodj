@@ -791,11 +791,25 @@ def _ai_state(e: "Engine") -> str:
 
 
 def _ai_ask(e: "Engine", m: "ChatMessage", question: str) -> None:
+    # Private questions must not go to an external provider or a public room.
+    if getattr(m, "is_im", False):
+        return
     if not question:
         raise UserError(e.t("ai_ask_usage", p=e.cfg.prefix))
     if not e.ai.is_enabled():
         raise UserError(e.t("chatbot_ai_unavailable") if e.cfg.ai_enabled else e.t("ai_disabled"))
     e.ai_ask(m.user, question)
+
+
+def _ai_help(e: "Engine", m: "ChatMessage") -> None:
+    """Deliver admin help only through the originating Camfrog identity."""
+    if getattr(m, "platform", "") not in ("", "camfrog"):
+        return
+    base = e.t("help_base", p=e.cfg.prefix)
+    admin_cmds = e.t("help_admin", p=e.cfg.prefix)
+    text = e.t("ai_help", p=e.cfg.prefix, base=base, admin=admin_cmds, BOT=e.cfg.bot_nick)
+    if not e.send_im(m.user, text):
+        raise UserError(e.t("ai_help_no_im", p=e.cfg.prefix))
 
 
 @command("ai", "เอไอ")
@@ -825,13 +839,7 @@ def _ai_command(e: "Engine", m: "ChatMessage", a: str, admin: bool) -> None:
         return
 
     if arg == "help":
-        # Send full command list via private IM to the admin.
-        base = e.t("help_base", p=e.cfg.prefix)
-        admin_cmds = e.t("help_admin", p=e.cfg.prefix)
-        text = e.t("ai_help", p=e.cfg.prefix, base=base, admin=admin_cmds, BOT=e.cfg.bot_nick)
-        if not e.send_im(m.user, text):
-            # Live 2026-11-23: with no IM window open the help was dropped silently
-            raise UserError(e.t("ai_help_no_im", p=e.cfg.prefix))
+        _ai_help(e, m)
         return
 
     if arg == "on":

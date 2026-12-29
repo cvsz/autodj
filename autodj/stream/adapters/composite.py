@@ -15,7 +15,7 @@ import queue
 import threading
 from collections.abc import Iterator
 
-from .base import AdapterState, ChatMessage, StreamAdapter
+from .base import AdapterError, AdapterState, ChatMessage, StreamAdapter
 
 _LOG = logging.getLogger("autodj.stream")
 
@@ -67,23 +67,36 @@ class CompositeStreamAdapter(StreamAdapter):
         self._set_state(AdapterState.CONNECTED)
 
     def _pump(self, platform: str, adapter: StreamAdapter) -> None:
-        """Pull messages from one adapter and enqueue them."""
-        try:
-            for msg in adapter.messages():
-                if self._stop.is_set():
-                    break
-                # Tag with platform if not already set
-                if not msg.platform:
-                    msg.platform = platform
-                self._queue.put(msg)
-            # Adapter ended: try to reconnect
-            if not self._stop.is_set():
+        """Pull messages from one adapter and enqueue them.
+
+        Loops until stop is set: when an adapter's ``messages()`` generator
+        ends (re-prime failed or stream closed) we reconnect and resume
+        consumption instead of letting the platform go permanently silent
+        while still reporting CONNECTED.
+        """
+        while not self._stop.is_set():
+            try:
+                for msg in adapter.messages():
+                    if self._stop.is_set():
+                        return
+                    # Tag with platform if not already set
+                    if not msg.platform:
+                        msg.platform = platform
+                    self._queue.put(msg)
+            except Exception:  # noqa: BLE001 - the reader thread must not die
+                _LOG.warning("adapter %s message loop stopped", platform, exc_info=True)
+            # EOF and exceptions both require a stop-aware reconnect backoff.
+            while not self._stop.wait(2.0):
                 try:
                     adapter.connect()
-                except Exception:  # noqa: BLE001 - the reader thread must not die
+                    if self._stop.is_set():
+                        # Shutdown may close the old resource while reconnect
+                        # is still creating its replacement. Close it again.
+                        adapter.close()
+                        return
+                    break
+                except Exception:  # noqa: BLE001
                     _LOG.debug("adapter %s reconnect failed", platform, exc_info=True)
-        except Exception:  # noqa: BLE001 - the reader thread must not die
-            _LOG.warning("adapter %s message loop stopped", platform, exc_info=True)
 
     def messages(self) -> Iterator[ChatMessage]:
         """Yield chat messages from all platforms."""
@@ -97,14 +110,54 @@ class CompositeStreamAdapter(StreamAdapter):
                 break
             yield msg
 
+    @property
+    def delivers(self) -> bool:
+        return any(bool(getattr(adapter, "delivers", True)) for adapter in self._adapters.values())
+
+    @property
+    def room_ready(self) -> bool:
+        if "camfrog" in self._adapters:
+            return bool(getattr(self._adapters["camfrog"], "room_ready", True))
+        return any(
+            bool(getattr(adapter, "room_ready", True)) for adapter in self._adapters.values()
+        )
+
+    def apply_config(self, cfg) -> None:
+        for adapter in self._adapters.values():
+            apply = getattr(adapter, "apply_config", None)
+            if callable(apply):
+                apply(cfg)
+
     def send(self, text: str) -> None:
         """Send *text* to all connected platforms."""
+        delivered = False
         for _name, adapter in self._adapters.items():
+            if not getattr(adapter, "delivers", True):
+                continue
             try:
                 adapter.send(text)
+                delivered = True
             except Exception:  # noqa: BLE001, S110
                 # One platform failing must not block the others
                 _LOG.exception("send to %s failed", _name)
+        if not delivered:
+            raise AdapterError("no platform accepted the message")
+
+    def send_im(self, user: str, text: str) -> bool:
+        """Send *text* as a private IM to *user* on the Camfrog adapter.
+
+        IMs are platform-specific: they go only to Camfrog (the platform with
+        a private IM channel). Returns True if the send was queued.
+        """
+        adapter = self._adapters.get("camfrog")
+        send = getattr(adapter, "send_im", None)
+        if not callable(send):
+            return False
+        try:
+            return send(user, text) is not False
+        except Exception:  # noqa: BLE001 - IM send failure must not crash
+            _LOG.exception("send_im to %s via camfrog failed", user)
+            return False
 
     def close(self) -> None:
         """Close all sub-adapters and stop pump threads."""

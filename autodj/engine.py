@@ -13,6 +13,7 @@ import time
 from collections import deque
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import ContextVar
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
@@ -43,6 +44,7 @@ from .textutil import clean_text, norm
 from .updater import Updater
 
 log = logging.getLogger("autodj")
+_STREAM_READER_CONTEXT: ContextVar[bool] = ContextVar("stream_reader_context", default=False)
 
 MAX_FAIL_ANNOUNCE = (
     3  # consecutive failed tracks announced in the room; after that only the log hears about it
@@ -1526,6 +1528,10 @@ class Engine:
 
     def _dispatch_chat(self, msg: ChatMessage) -> None:
         """Route one incoming chat event to its handler."""
+        if msg.is_im and getattr(msg, "platform", "") not in ("", "camfrog"):
+            # The current private transport only supports Camfrog recipients.
+            self._log_im_message(msg)
+            return
         if msg.event == "seen":  # in the room history at startup: present, nothing else
             self._update_participant_count(msg.user)
         elif msg.event == "join":
@@ -1549,9 +1555,13 @@ class Engine:
         ``AdapterManager`` message loop, so the bot never acts on its own
         echoed posts no matter which platform the line arrived from.
         """
-        if self._should_ignore_message(msg):
-            return
-        self._dispatch_chat(msg)
+        context = _STREAM_READER_CONTEXT.set(True)
+        try:
+            if self._should_ignore_message(msg):
+                return
+            self._dispatch_chat(msg)
+        finally:
+            _STREAM_READER_CONTEXT.reset(context)
 
     def _is_duplicate_message(self, msg: ChatMessage) -> bool:
         """Return True if *msg* is a duplicate of a recently processed line.
@@ -1704,7 +1714,10 @@ class Engine:
         Camfrog IM window waits for the user to stop typing and for the window, up
         to ~36 s, and the reader used to stop reading the room and IMs meanwhile.
         """
-        if threading.get_ident() == getattr(self, "_chat_thread_ident", None):
+        if (
+            threading.get_ident() == getattr(self, "_chat_thread_ident", None)
+            or _STREAM_READER_CONTEXT.get()
+        ):
             if not clean_text(text):
                 return False
             self._im_exec.submit(self._send_im_now, user, text)
@@ -1728,7 +1741,8 @@ class Engine:
         if visible and visible != text:
             self._remember_sent(visible)
         try:
-            send(user, text)
+            if send(user, text) is False:
+                return False
         except Exception:
             log.exception("Failed to send IM to %s", user)
             return False

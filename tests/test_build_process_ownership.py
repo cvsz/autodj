@@ -60,3 +60,11 @@ try {
     assert result.returncode == 11, result.stdout + result.stderr
     assert "TEST_STOP_PROCESS_CALLED" not in result.stdout + result.stderr
     assert "running: close it first" in result.stdout
+
+
+def test_build_hash_uses_resolved_executable_path():
+    from pathlib import Path
+
+    script = (Path(__file__).resolve().parents[1] / "build.ps1").read_text(encoding="utf-8")
+    assert "ReadAllBytes($exeFull)" in script
+    assert "ReadAllBytes($exe)" not in script

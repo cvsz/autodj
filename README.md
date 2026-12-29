@@ -210,7 +210,7 @@ It verifies every package the exe must contain, builds `dist\zAutoDJ.exe` with `
 Full installer with the bundled mpv folder:
 
 ```powershell
-.\scripts\build_installer.ps1 -RequireMpv -Version 0.4.3 -OutDir .
+.\scripts\build_installer.ps1 -RequireMpv -Version 0.5.0 -OutDir .
 ```
 
 See [docs/WINDOWS_BUILD.md](docs/WINDOWS_BUILD.md).

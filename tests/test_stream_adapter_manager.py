@@ -80,3 +80,33 @@ def test_injected_login_manager_is_kept_without_probe_store():
         login_manager=sentinel,
     )
     assert manager.login_manager is sentinel
+
+
+def test_unprefixed_camfrog_im_requires_stream_auth():
+    mgr, received, adapter = _manager(AuthManager(SECRET, "24h", [API_KEY]))
+    mgr._adapters = {"camfrog": adapter}
+    msg = ChatMessage("viewer", "play song", platform="camfrog", stream_id="camfrog", is_im=True)
+    mgr._dispatch_message("camfrog", msg)
+    assert received == []
+    assert adapter.sent == []  # a rejected private command cannot announce in the room
+
+
+def test_authorized_private_command_strips_token_before_dispatch():
+    auth = AuthManager(SECRET, "24h", [API_KEY])
+    mgr, received, _ = _manager(auth)
+    token = auth.generate_publish_token("camfrog", API_KEY)
+    msg = ChatMessage(
+        "viewer", f"play song token={token}", platform="camfrog", stream_id="camfrog", is_im=True
+    )
+    mgr._dispatch_message("camfrog", msg)
+    assert len(received) == 1
+    assert received[0].text == "play song"
+    assert token in msg.text  # preserve the incoming object for its owner
+
+
+def test_duplicate_token_fields_fail_closed():
+    auth = AuthManager(SECRET, "24h", [API_KEY])
+    mgr, received, _ = _manager(auth)
+    token = auth.generate_publish_token("youtube", API_KEY)
+    mgr._dispatch_message("youtube", _message(f"!play song token={token} token=unexpected"))
+    assert received == []
