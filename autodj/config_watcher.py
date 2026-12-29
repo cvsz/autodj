@@ -287,4 +287,5 @@ class _ConfigFileHandler(FileSystemEventHandler):
         if event.is_directory:
             return
         if hasattr(event, "dest_path") and self._should_handle(event.dest_path):
-            self._handle_event(event)
+            self._schedule_reload()
+            self._last_event_time = time.monotonic() * 1000

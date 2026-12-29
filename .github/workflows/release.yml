@@ -104,40 +104,24 @@ jobs:
 
       - name: Install NSIS
         run: |
-          # SourceForge's "/download" landing page returns an HTML interstitial
-          # (~140 KB, magic 3C21) to GitHub Actions IPs, and winget/chocolatey
-          # are unreliable on the runners.  Use a direct mirror file URL which
-          # serves the actual binary, with retry + PE header validation before
-          # executing anything.
-          $urls = @(
-            "https://github.com/nsis/nsis/releases/download/v3.13/nsis-3.13-setup.exe",
-            "https://phoenixnap.dl.sourceforge.net/project/nsis/NSIS%203/3.13/nsis-3.13-setup.exe?viasf=1",
-            "https://prdownloads.sourceforge.net/nsis/nsis-3.13-setup.exe"
-          )
-          $out = Join-Path $env:RUNNER_TEMP "nsis-setup.exe"
-          $ok = $false
-          for ($i = 1; $i -le 3 -and -not $ok; $i++) {
-            foreach ($url in $urls) {
-              if ($ok) { break }
-              try {
-                Invoke-WebRequest -Uri $url -OutFile $out -MaximumRedirection 10
-                $bytes = [System.IO.File]::ReadAllBytes($out)
-                if ($bytes.Length -gt 1MB -and $bytes[0] -eq 0x4D -and $bytes[1] -eq 0x5A) {
-                  $ok = $true
-                } else {
-                  Write-Warning "nsis download $i from $url invalid (size=$($bytes.Length), magic=$('{0:X2}{1:X2}' -f $bytes[0], $bytes[1]))"
-                }
-              } catch {
-                Write-Warning "nsis download $i from $url failed: $_"
+          # Use the tool provisioned by the trusted hosted runner image.
+          # An MZ header alone cannot authenticate a downloaded installer.
+          $compiler = (Get-Command makensis.exe -ErrorAction SilentlyContinue).Source
+          if (-not $compiler) {
+            foreach ($directory in @("C:\Program Files (x86)\NSIS", "C:\Program Files\NSIS")) {
+              $candidate = Join-Path $directory "makensis.exe"
+              if (Test-Path -LiteralPath $candidate -PathType Leaf) {
+                $compiler = $candidate
+                break
               }
             }
-            if (-not $ok) { Start-Sleep -Seconds (10 * $i) }
           }
-          if (-not $ok) { Write-Error "NSIS installer download failed after 3 attempts"; exit 1 }
-          Start-Process -FilePath $out -ArgumentList "/S" -Wait
-          $nsisDir = "C:\Program Files (x86)\NSIS"
-          if (-not (Test-Path $nsisDir)) { $nsisDir = "C:\Program Files\NSIS" }
-          echo "$nsisDir" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          if (-not $compiler) {
+            throw "NSIS is not provisioned; no verified installer source is configured."
+          }
+          & $compiler /VERSION
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Split-Path -Parent $compiler | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
       - name: Install mpv via Chocolatey (reliable, version-pinned)
         run: |
@@ -182,6 +166,9 @@ jobs:
             $signArgs = @("-Clean", "-Thumbprint", $env:AUTODJ_CERT_THUMBPRINT)
           }
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File build.ps1 @signArgs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $sig = Get-AuthenticodeSignature "dist/zAutoDJ.exe"
+          if ($sig.Status -ne 'Valid') { throw "Executable signature verification failed: $($sig.Status)" }
 
       - name: Build NSIS installer
         shell: pwsh
@@ -232,7 +219,7 @@ jobs:
             if ($pfxPath) { Remove-Item $pfxPath -Force -ErrorAction SilentlyContinue }
           }
           $sig = Get-AuthenticodeSignature $installer.FullName
-          if (-not $sig.SignerCertificate) { Write-Error "installer is not signed"; exit 1 }
+          if ($sig.Status -ne 'Valid') { throw "Installer signature verification failed: $($sig.Status)" }
           "installer signed by $($sig.SignerCertificate.Subject) ($($sig.Status))"
 
       - name: Generate CycloneDX SBOM

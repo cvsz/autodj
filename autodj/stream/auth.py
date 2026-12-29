@@ -12,6 +12,7 @@ stream and which clients can play/monitor it.
 
 from __future__ import annotations
 
+import math
 import time
 import uuid
 from typing import Optional
@@ -21,7 +22,7 @@ try:
 except ImportError:  # pragma: no cover - jwt optional at import time
     jwt = None  # type: ignore[assignment]
 
-from .stream_id import validate_stream_id
+from .stream_id import StreamIDError, validate_stream_id
 
 
 class AuthError(Exception):
@@ -136,7 +137,7 @@ class AuthManager:
             expiry_duration = _parse_duration(jwt_expiry)
         except ValueError as exc:
             raise AuthError(f"invalid JWT expiry {jwt_expiry!r}") from exc
-        if expiry_duration <= 0:
+        if not math.isfinite(expiry_duration) or expiry_duration <= 0:
             raise AuthError("JWT expiry must be positive")
 
         key_bytes = _parse_api_keys(api_keys)
@@ -192,10 +193,11 @@ class AuthManager:
                 self._jwt_secret,
                 algorithms=["HS256"],
                 issuer="autodj",
+                options={"require": ["exp", "iat", "nbf", "iss", "sub", "jti"]},
             )
         except jwt.ExpiredSignatureError as exc:
             raise ExpiredTokenError("token expired") from exc
-        except jwt.InvalidTokenError as exc:
+        except (jwt.InvalidTokenError, TypeError, ValueError, OverflowError) as exc:
             raise InvalidTokenError(str(exc)) from exc
 
         stream_id = payload.get("sub", "")
@@ -205,7 +207,11 @@ class AuthManager:
         jti = payload.get("jti", "")
 
         if (
-            not stream_id
+            not isinstance(stream_id, str)
+            or not stream_id
+            or payload.get("stream_id") != stream_id
+            or not isinstance(ip, str)
+            or not isinstance(jti, str)
             or action not in ("publish", "play")
             or api_key != ""
             or not jti
@@ -217,7 +223,12 @@ class AuthManager:
             raise InvalidTokenError("invalid token claims")
         try:
             validate_stream_id(stream_id)
-        except AuthError as exc:
+            _validate_ip(ip)
+            for claim in ("iat", "nbf", "exp"):
+                value = payload[claim]
+                if type(value) not in (float, int) or not math.isfinite(value):
+                    raise InvalidTokenError("invalid token time claims")
+        except (AuthError, StreamIDError, OverflowError) as exc:
             raise InvalidTokenError(str(exc)) from exc
 
         claims = Claims(stream_id, action, ip, api_key)

@@ -716,11 +716,11 @@ class Engine:
             return True, self.t("vote_passed", n=n, need=need)
         return False, self.t("vote_progress", n=n, need=need)
 
-    def position(self) -> float:
+    def position(self, *, query_player: bool = True) -> float:
         if not self.current:
             return 0.0
         # Try to get actual playback position from mpv via IPC
-        mpv_pos = self.player.get_time_pos()
+        mpv_pos = self.player.get_time_pos() if query_player else None
         if mpv_pos is not None and mpv_pos >= 0:
             return mpv_pos
         # Fallback to wall-clock calculation (pauses excluded)
@@ -774,12 +774,12 @@ class Engine:
         except RuntimeError:  # pool shut down concurrently with shutdown()
             log.debug("tts skipped: executor is shut down")
 
-    def snapshot(self) -> dict:
+    def snapshot(self, *, query_position: bool = True) -> dict:
         with self.queue.lock:
             reqs = list(self.queue.requests)
         return {
             "current": self.current,
-            "position": self.position(),
+            "position": self.position(query_player=query_position),
             "paused": self.paused,
             "volume": self.volume,
             "queue": reqs,

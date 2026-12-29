@@ -217,14 +217,15 @@ def _run(a, level):
             ", ".join(stream_mgr["adapters"]),
         )
 
-    if a.gui:
-        _run_gui(eng)
-    else:
-        eng.run()
-
-    # Cleanup streaming on shutdown
-    if stream_mgr is not None:
-        _stop_stream_infrastructure(stream_mgr)
+    try:
+        if a.gui:
+            _run_gui(eng)
+        else:
+            eng.run()
+    finally:
+        # A failed GUI initialization must not leave streaming running.
+        if stream_mgr is not None:
+            _stop_stream_infrastructure(stream_mgr)
 
 
 _INSTANCE_MUTEX: object = None  # handles held for the life of the process
@@ -239,6 +240,8 @@ def _create_mutex(name: str) -> tuple[object, bool]:
     k32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
     k32.CreateMutexW.restype = ctypes.c_void_p
     handle = k32.CreateMutexW(None, False, name)
+    if not handle:
+        raise ctypes.WinError(ctypes.get_last_error())  # type: ignore[attr-defined]
     already = ctypes.get_last_error() == 183  # type: ignore[attr-defined]  # ERROR_ALREADY_EXISTS
     return handle, already
 
@@ -317,8 +320,14 @@ def _run_gui(eng) -> None:
         )
         raise
 
-    eng.start()
-    App(eng).mainloop()
+    try:
+        eng.start()
+        App(eng).mainloop()
+    finally:
+        # App.close() normally shuts down the engine. A constructor/mainloop
+        # failure or bare mainloop exit must still stop a started engine.
+        if not eng.stop_evt.is_set():
+            eng.shutdown()
 
 
 def _handle_windows(a) -> bool:

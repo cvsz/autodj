@@ -39,25 +39,28 @@ def _is_windows() -> bool:
 _MISSING = object()
 
 
-def _ipc_reply(buf: bytes, request_id: int) -> object:
-    """Return the ``data`` of the reply to *request_id* in *buf*, else ``_MISSING``.
-
-    mpv pushes asynchronous event lines (``{"event": ...}``) to every IPC
-    client, so a reply can arrive after one or more events in the same read.
-    Parsing the whole buffer as one JSON document failed ("Extra data") and
-    reported the position/property as unavailable.
-    """
-    for raw in buf.split(b"\n"):
-        raw = raw.strip()
-        if not raw:
-            continue
+def _ipc_message(buf: bytes, request_id: int) -> dict | None:
+    """Return the matching complete IPC frame, ignoring asynchronous events."""
+    for raw in buf.split(b"\n")[:-1]:
         try:
-            msg = json.loads(raw.decode("utf-8", errors="replace"))
-        except json.JSONDecodeError:
-            continue  # a partial trailing line: wait for more bytes
-        if isinstance(msg, dict) and msg.get("request_id") == request_id:
-            return msg.get("data") if msg.get("error", "success") == "success" else None
-    return _MISSING
+            msg = json.loads(raw)
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            continue
+        if (
+            isinstance(msg, dict)
+            and type(msg.get("request_id")) is int
+            and msg["request_id"] == request_id
+        ):
+            return msg
+    return None
+
+
+def _ipc_reply(buf: bytes, request_id: int) -> object:
+    """Return the data from a matching reply; distinguish missing from errors."""
+    msg = _ipc_message(buf, request_id)
+    if msg is None:
+        return _MISSING
+    return msg.get("data") if msg.get("error", "success") == "success" else None
 
 
 def failure_reasons(log_text: str, keep: int = 4) -> list[str]:
@@ -76,6 +79,7 @@ class MpvPlayer:
         self._ipc: str | None = None
         self.skipped = False
         self._lock = threading.Lock()
+        self._control_lock = threading.Lock()  # serialize acknowledged playback controls
         self._paused_since: float | None = (
             None  # monotonic time of the current pause (hang timer excludes pauses)
         )
@@ -301,7 +305,10 @@ class MpvPlayer:
         fragments = int(getattr(self.cfg, "yt_fragment_retries", 10))
         cmd.append(f"--ytdl-raw-options=retries={retries},fragment-retries={fragments}")
         cmd += ["--", source]
-        kw: dict = {}
+        # Quiet, no-terminal MPV uses its dedicated log file and IPC. Do not
+        # inherit a GUI/redirected console's output handles: on Windows an
+        # otherwise completed MPV can hang draining inherited handles at EOF.
+        kw: dict = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
         if _is_windows():
             kw["creationflags"] = 0x08000000  # CREATE_NO_WINDOW: no console flash in GUI mode
         with self._lock:
@@ -441,27 +448,21 @@ class MpvPlayer:
                 p.wait()
 
     def _cmd(self, *cmd, expected_ipc: str | None = None) -> bool:
-        """Send a command to mpv via IPC (fire-and-forget). Returns True if sent."""
+        """Return True only for an acknowledged successful command on this track."""
         ipc = self._ipc
         if not ipc or (expected_ipc is not None and ipc != expected_ipc):
             return False
-        data = (json.dumps({"command": list(cmd)}) + "\n").encode()
+        request_id = next(_ids)
+        data = (json.dumps({"command": list(cmd), "request_id": request_id}) + "\n").encode()
         try:
             if _is_windows():
-                from .winpipe import request
-
-                # waits for a free pipe instance (the GUI's position poll may hold one)
-                request(ipc, data, _CMD_IPC_TIMEOUT, lambda _buf: True)
+                response = self._ipc_read_windows(ipc, data, _CMD_IPC_TIMEOUT, request_id)
             else:
-                import socket
-
-                with socket.socket(socket.AF_UNIX) as s:  # type: ignore[attr-defined]  # AF_UNIX only on non-Windows
-                    s.settimeout(_CMD_IPC_TIMEOUT)
-                    s.connect(ipc)
-                    s.sendall(data)
-            return True
-        except OSError:
+                response = self._ipc_read_unix(ipc, data, _CMD_IPC_TIMEOUT, request_id)
+        except (OSError, TimeoutError):
             return False
+        reply = _ipc_message(response or b"", request_id)
+        return reply is not None and reply.get("error") == "success" and self._ipc == ipc
 
     def _cmd_get(self, *cmd, timeout: float = 2.0) -> float | None:
         """Send a command to mpv via IPC and read the JSON response. Returns the property value or None on failure.
@@ -513,6 +514,10 @@ class MpvPlayer:
             with socket.socket(socket.AF_UNIX) as s:  # type: ignore[attr-defined]  # AF_UNIX only on non-Windows
                 s.settimeout(timeout)
                 s.connect(ipc)
+                remaining = timeout - (time.monotonic() - start)
+                if remaining <= 0:
+                    return None
+                s.settimeout(remaining)
                 s.sendall(data)
                 response = b""
                 while not self._have_reply(response, request_id):
@@ -569,35 +574,48 @@ class MpvPlayer:
         return pos
 
     def seek(self, seconds: float) -> bool:
-        """Seek to an absolute position (seconds) in the current track via mpv IPC.
-        Returns True if the seek command was sent successfully."""
-        ok = self._cmd("seek", seconds, "absolute")
-        self._invalidate_pos_cache()
-        return ok
+        """Seek to a position and invalidate this track's cache, even on failure."""
+        ipc = self._ipc
+        with self._control_lock:
+            # No command may accidentally target a track started after this call.
+            ok = bool(ipc) and self._cmd("seek", seconds, "absolute", expected_ipc=ipc)
+            with self._lock:
+                if self._ipc != ipc:
+                    return False
+                self._pos_generation += 1
+                self._pos_cache = None
+            return ok
 
     def set_pause(self, v: bool) -> bool:
-        ok = self._cmd("set_property", "pause", v)
-        if ok:
-            # Keep pause accounting in step with mpv: the hang timer must not
-            # count paused wall-clock time (play()'s docstring promises this).
+        ipc = self._ipc
+        if not ipc:
+            return False
+        with self._control_lock:
+            ok = self._cmd("set_property", "pause", v, expected_ipc=ipc)
             with self._lock:
+                if not ok or self._ipc != ipc:
+                    return False
+                # Command acknowledgement, not transport write success, drives
+                # the pause accounting. Reject a replaced track's late reply.
                 now = time.monotonic()
                 if v and self._paused_since is None:
                     self._paused_since = now
                 elif not v and self._paused_since is not None:
                     self._paused_total += now - self._paused_since
                     self._paused_since = None
-        return ok
+            return True
 
     def set_volume(self, v: int, *, expected_ipc: str | None = None) -> bool:
         ipc = self._ipc
-        if expected_ipc is not None and ipc != expected_ipc:
+        if not ipc or (expected_ipc is not None and ipc != expected_ipc):
             return False
-        ok = self._cmd("set_property", "volume", v, expected_ipc=ipc)
-        with self._lock:
-            if ok and self._ipc == ipc:
+        with self._control_lock:
+            ok = self._cmd("set_property", "volume", v, expected_ipc=ipc)
+            with self._lock:
+                if not ok or self._ipc != ipc:
+                    return False
                 self._volume = int(v)
-        return ok
+            return True
 
     def _wait_clip(self, clip: subprocess.Popen, timeout: float) -> None:
         """Wait for a TTS clip, aborting early on shutdown or timeout.
@@ -641,7 +659,10 @@ class MpvPlayer:
         Duck and restore only the track that was active at clip startup.
         The timeout in seconds bounds clip playback.
         """
-        kw: dict = {}
+        # Quiet, no-terminal MPV uses its dedicated log file and IPC. Do not
+        # inherit a GUI/redirected console's output handles: on Windows an
+        # otherwise completed MPV can hang draining inherited handles at EOF.
+        kw: dict = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
         if _is_windows():
             kw["creationflags"] = 0x08000000  # CREATE_NO_WINDOW
         if self.stop_evt is not None and self.stop_evt.is_set():

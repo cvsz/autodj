@@ -20,6 +20,7 @@ import threading
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING
+from uuid import uuid4
 
 if TYPE_CHECKING:
     from .models import Track
@@ -67,13 +68,25 @@ class FavoritesStore:
         try:
             text = self._path.read_text(encoding="utf-8-sig")
             data = json.loads(text)
-            if isinstance(data, dict) and isinstance(data.get("users"), dict):
-                return data["users"]
+            users = data.get("users") if isinstance(data, dict) else None
+            if isinstance(users, dict) and all(
+                isinstance(entries, list)
+                and all(
+                    isinstance(entry, dict)
+                    and isinstance(entry.get("source"), str)
+                    and bool(entry["source"])
+                    and isinstance(entry.get("title"), str)
+                    for entry in entries
+                )
+                for entries in users.values()
+            ):
+                return users
+            raise ValueError("invalid favorites schema")
         except FileNotFoundError:
             pass
-        except json.JSONDecodeError:
+        except (ValueError, UnicodeDecodeError):
             bad = self._path.with_name(
-                f"{self._path.name}.corrupt-{time.strftime('%Y%m%d-%H%M%S')}"
+                f"{self._path.name}.corrupt-{time.strftime('%Y%m%d-%H%M%S')}-{uuid4().hex}"
             )
             try:
                 self._path.replace(bad)
@@ -86,32 +99,39 @@ class FavoritesStore:
             log.exception("failed to load favorites file %r", self._path)
         return {}
 
-    def _save(self) -> None:
+    def _save(self) -> bool:
+        # Unique temp name: two writers must never share one .tmp file.
+        tmp = self._path.with_name(
+            f".{self._path.name}.{os.getpid()}.{threading.get_ident()}.{uuid4().hex}.tmp"
+        )
         try:
-            # unique temp name: two writers must never share one .tmp file
-            tmp = self._path.with_name(
-                f".{self._path.name}.{os.getpid()}.{threading.get_ident()}.tmp"
-            )
             tmp.write_text(
                 json.dumps({"users": self._data}, ensure_ascii=False, indent=2),
                 encoding="utf-8",
             )
             tmp.replace(self._path)
+            return True
         except OSError:
             log.exception("failed to save favorites file %r", self._path)
+            return False
+        finally:
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                log.warning("failed to remove temporary favorites file %r", tmp)
 
-    def add(self, user: str, track: "Track") -> None:
+    def add(self, user: str, track: "Track") -> bool:
         """Add a track to a user's favorites (dedup by source)."""
         key = user.lower()
         with self._lock:
             self._data = self._load()  # fresh copy: other instances may have saved
             if not self._load_ok:
                 log.error("favorites: not saving, %r could not be read", self._path)
-                return
+                return False
             entries = self._data.setdefault(key, [])
             for entry in entries:
                 if entry.get("source") == track.source:
-                    return  # already present, do not add again
+                    return True  # already persisted, do not add again
             entries.append(
                 {
                     "title": track.title,
@@ -120,7 +140,7 @@ class FavoritesStore:
                     "added_at": time.strftime("%Y-%m-%d %H:%M:%S"),
                 }
             )
-            self._save()
+            return self._save()
 
     def list_for(self, user: str) -> list[dict]:
         """Return a user's favorite tracks."""
@@ -147,8 +167,7 @@ class FavoritesStore:
             entries = self._data.get(user.lower(), [])
             if 1 <= index <= len(entries):
                 entries.pop(index - 1)
-                self._save()
-                return True
+                return self._save()
             return False
 
     def clear(self, user: str) -> int:
@@ -160,6 +179,4 @@ class FavoritesStore:
                 return 0
             key = user.lower()
             count = len(self._data.pop(key, []))
-            if count:
-                self._save()
-            return count
+            return count if count and self._save() else 0

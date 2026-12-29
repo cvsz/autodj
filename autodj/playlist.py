@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import re
 import shutil
 import threading
@@ -84,10 +85,17 @@ def load_playlist(path: str) -> list[Track]:
                 )
                 continue
             dur = e.get("duration")
+            if (
+                isinstance(dur, bool)
+                or not isinstance(dur, (int, float))
+                or (isinstance(dur, float) and not math.isfinite(dur))
+                or dur < 0
+            ):
+                dur = None
             t = Track(
                 src,
                 str(e.get("title") or src),
-                dur if isinstance(dur, (int, float)) else None,
+                dur,
                 str(e.get("added_by") or "AutoDJ"),
             )
             t.added = str(

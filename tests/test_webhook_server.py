@@ -264,3 +264,10 @@ class TestWebhookSignatureHardening:
         client = self._client(Mock(), rate_limit_per_ip=2)
         codes = [client.get("/webhook/health").status_code for _ in range(3)]
         assert codes[-1] == 429
+
+
+def test_non_ascii_webhook_signature_is_unauthorized():
+    config = WebhookConfig(enabled=True, secret="test-secret-key-12345")  # noqa: S106
+    client = TestClient(create_webhook_app(config))
+    headers = [(b"x-timestamp", str(int(time.time())).encode()), (b"x-signature", bytes([233]))]
+    assert client.get("/webhook/health", headers=headers).status_code == 401

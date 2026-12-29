@@ -61,6 +61,7 @@ def test_zero_timeout_means_no_hang_limit(monkeypatch, timeout, expected):
 
 def test_pause_time_is_excluded_from_played_time():
     p = MpvPlayer(_Cfg())
+    p._ipc = "synthetic-pipe"
     p._cmd = lambda *a, **k: True  # type: ignore[method-assign]
     started = time.monotonic()
     assert p.set_pause(True) is True
@@ -74,6 +75,7 @@ def test_pause_time_is_excluded_from_played_time():
 
 def test_repeated_pause_does_not_double_count():
     p = MpvPlayer(_Cfg())
+    p._ipc = "synthetic-pipe"
     p._cmd = lambda *a, **k: True  # type: ignore[method-assign]
     p.set_pause(True)
     first = p._paused_since

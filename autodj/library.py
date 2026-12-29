@@ -98,8 +98,13 @@ class MetadataCache:
             if self._cache_path.is_file():
                 with self._cache_path.open("r", encoding="utf-8") as f:
                     data = json.load(f)
-                if data.get("version") == METADATA_CACHE_VERSION:
-                    self._cache = data.get("entries", {})
+                if isinstance(data, dict) and data.get("version") == METADATA_CACHE_VERSION:
+                    entries = data.get("entries", {})
+                    if not isinstance(entries, dict) or not all(
+                        isinstance(v, dict) for v in entries.values()
+                    ):
+                        return
+                    self._cache = entries
                     log.debug(
                         "Loaded metadata cache from %s (%d entries)",
                         self._cache_path,
@@ -107,7 +112,7 @@ class MetadataCache:
                     )
                 else:
                     log.debug("Cache version mismatch, starting fresh")
-        except (OSError, json.JSONDecodeError, KeyError) as ex:
+        except (OSError, ValueError, KeyError) as ex:
             log.debug("Failed to load metadata cache from %s: %s", self._cache_path, ex)
 
     def save(self) -> None:
@@ -203,16 +208,20 @@ class ScanState:
             if self._state_path.is_file():
                 with self._state_path.open("r", encoding="utf-8") as f:
                     data = json.load(f)
-                if data.get("version") == 1:
-                    self._file_mtimes = data.get("file_mtimes", {})
-                    self._dir_mtimes = data.get("dir_mtimes", {})
+                if isinstance(data, dict) and data.get("version") == 1:
+                    files = data.get("file_mtimes", {})
+                    dirs = data.get("dir_mtimes", {})
+                    if not isinstance(files, dict) or not isinstance(dirs, dict):
+                        return
+                    self._file_mtimes = files
+                    self._dir_mtimes = dirs
                     log.debug(
                         "Loaded scan state from %s (%d files, %d dirs)",
                         self._state_path,
                         len(self._file_mtimes),
                         len(self._dir_mtimes),
                     )
-        except (OSError, json.JSONDecodeError, KeyError) as ex:
+        except (OSError, ValueError, KeyError) as ex:
             log.debug("Failed to load scan state from %s: %s", self._state_path, ex)
 
     def save(self) -> None:

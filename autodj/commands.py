@@ -975,7 +975,8 @@ def _favp(e: "Engine", m: "ChatMessage", a: str, admin: bool) -> None:
     from .favorites import FavoritesStore
 
     fav = FavoritesStore(e.cfg_path)
-    fav.add(m.user, cur)
+    if not fav.add(m.user, cur):
+        raise UserError(e.t("error"))
     e.say(e.t("favp_saved", title=cur.title))
 
 
