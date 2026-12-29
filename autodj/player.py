@@ -80,6 +80,7 @@ class MpvPlayer:
             None  # monotonic time of the current pause (hang timer excludes pauses)
         )
         self._paused_total = 0.0
+        self._pos_generation = 0
         self._pos_cache: tuple[float, float] | None = None  # (position, monotonic time)
         # Live output volume; stop() fades from this, not the persisted cfg.volume.
         self._volume = int(getattr(cfg, "volume", 100) or 0)
@@ -127,20 +128,25 @@ class MpvPlayer:
             a.append("--af=dynaudnorm=f=75:g=15:p=0.95")
         return a
 
-    def _fade_volume(self, start_vol: int, target_vol: int, duration_sec: float):
+    def _fade_volume(
+        self, start_vol: int, target_vol: int, duration_sec: float, ipc: str | None = None
+    ):
         """Asynchronously ramps volume over duration_sec."""
+        ipc = ipc or self._ipc
+        if not ipc:
+            return
         steps = max(int(duration_sec / 0.1), 1)
         step_duration = duration_sec / steps
         vol_delta = (target_vol - start_vol) / steps
         current = float(start_vol)
         for _ in range(steps):
-            if self.skipped or self.proc is None:
+            if self.skipped or self.proc is None or self._ipc != ipc:
                 break
             current += vol_delta
-            self.set_volume(round(current))
+            self.set_volume(round(current), expected_ipc=ipc)
             time.sleep(step_duration)
         if not self.skipped and self.proc is not None:
-            self.set_volume(target_vol)
+            self.set_volume(target_vol, expected_ipc=ipc)
 
     def _ipc_log_paths(self, n: int) -> tuple[str, str]:
         """IPC server address and mpv log file for playback job *n*."""
@@ -290,12 +296,10 @@ class MpvPlayer:
         ytdlp = find_ytdlp(getattr(self.cfg, "ytdlp_path", ""), self.cfg.mpv_path)
         if ytdlp:  # mpv's youtube hook must use the same yt-dlp our title lookups use; its own default search only looks on PATH
             cmd.append(f"--script-opts=ytdl_hook-ytdl_path={ytdlp}")
-            # Retry yt-dlp and its fragments so a transient YouTube glitch does not
-            # kill the track (stutter -> retry -> resume instead of FAILED).
-            retries = int(getattr(self.cfg, "yt_retries", 10) or 10)
-            frag_retries = int(getattr(self.cfg, "yt_fragment_retries", 10) or 10)
-            cmd.append(f"--script-opts=ytdl_hook-ytdl_retries={retries}")
-            cmd.append(f"--script-opts=ytdl_hook-ytdl_fragment_retries={frag_retries}")
+        # mpv passes raw options to yt-dlp even when discovered on PATH.
+        retries = int(getattr(self.cfg, "yt_retries", 10))
+        fragments = int(getattr(self.cfg, "yt_fragment_retries", 10))
+        cmd.append(f"--ytdl-raw-options=retries={retries},fragment-retries={fragments}")
         cmd += ["--", source]
         kw: dict = {}
         if _is_windows():
@@ -308,15 +312,16 @@ class MpvPlayer:
             self.skipped = False
             self._paused_since, self._paused_total = None, 0.0
             self._volume = int(volume)
-            self._ipc = ipc
+            self._pos_generation += 1
             self._pos_cache = None
             # security review: argv list without shell; executable is sys.executable or a resolved, configured tool path
             self.proc = p = subprocess.Popen(cmd, **kw)  # nosec B603
+            self._ipc = ipc
             kill_with_parent(p)  # mpv dies with AutoDJ, even on End task / crash
         if fade_in:
             threading.Thread(
                 target=self._fade_volume,
-                args=(0, volume, self.cfg.audio_fade_in_sec),
+                args=(0, volume, self.cfg.audio_fade_in_sec, ipc),
                 daemon=True,
                 name="autodj-fade-in",
             ).start()
@@ -333,10 +338,14 @@ class MpvPlayer:
             ok = reached_end
         # Computed before taking _lock: _played() takes it itself.
         played_to_end = (
-            duration is not None and duration > 0 and self._played(started) >= duration - 5.0
+            duration is not None
+            and duration > 0
+            and self._played(started) >= duration - min(5.0, duration * 0.1)
         )
         with self._lock:
             self.proc = None
+            self._pos_generation += 1
+            self._pos_cache = None
             self._ipc = None
             if not hung:
                 ok = rc == 0 or self.skipped
@@ -359,7 +368,9 @@ class MpvPlayer:
         """Seconds of actual playing since `started` (pauses excluded)."""
         with self._lock:
             now = time.monotonic()
-            paused = self._paused_total + (now - self._paused_since if self._paused_since else 0.0)
+            paused = self._paused_total + (
+                now - self._paused_since if self._paused_since is not None else 0.0
+            )
         return now - started - paused
 
     @staticmethod
@@ -392,22 +403,27 @@ class MpvPlayer:
                 pass
 
     def stop(self):
+        with self._lock:
+            p, ipc = self.proc, self._ipc
         fade_out = (
             getattr(self.cfg, "audio_fade", False)
             and getattr(self.cfg, "audio_fade_out_sec", 0.0) > 0
         )
-        if fade_out and self._ipc:
+        if fade_out and ipc:
             # Quick fade out before terminating
             try:
                 self._fade_volume(
                     self._volume,
                     0,
                     min(self.cfg.audio_fade_out_sec, 0.8),
+                    ipc,
                 )
             except (OSError, ValueError):
                 pass  # fade-out is best-effort; termination proceeds regardless
         with self._lock:
-            p = self.proc
+            if self.proc is not p or self._ipc != ipc:
+                return
+            self._pos_generation += 1
             self._pos_cache = None
             self._ipc = None  # Clear IPC so no further commands target dead process
             running = p is not None and p.poll() is None
@@ -424,10 +440,10 @@ class MpvPlayer:
                 p.kill()
                 p.wait()
 
-    def _cmd(self, *cmd) -> bool:
+    def _cmd(self, *cmd, expected_ipc: str | None = None) -> bool:
         """Send a command to mpv via IPC (fire-and-forget). Returns True if sent."""
         ipc = self._ipc
-        if not ipc:
+        if not ipc or (expected_ipc is not None and ipc != expected_ipc):
             return False
         data = (json.dumps({"command": list(cmd)}) + "\n").encode()
         try:
@@ -440,6 +456,7 @@ class MpvPlayer:
                 import socket
 
                 with socket.socket(socket.AF_UNIX) as s:  # type: ignore[attr-defined]  # AF_UNIX only on non-Windows
+                    s.settimeout(_CMD_IPC_TIMEOUT)
                     s.connect(ipc)
                     s.sendall(data)
             return True
@@ -502,6 +519,7 @@ class MpvPlayer:
                     if time.monotonic() - start > timeout:
                         log.debug("_cmd_get timed out reading from IPC socket")
                         return None
+                    s.settimeout(max(0.0, timeout - (time.monotonic() - start)))
                     chunk = s.recv(4096)
                     if not chunk:
                         break
@@ -520,6 +538,7 @@ class MpvPlayer:
     def _invalidate_pos_cache(self) -> None:
         """Drop the cached mpv position so the next get_time_pos() re-queries IPC."""
         with self._lock:
+            self._pos_generation += 1
             self._pos_cache = None
 
     def get_time_pos(self) -> float | None:
@@ -533,6 +552,7 @@ class MpvPlayer:
         now = time.monotonic()
         cached: tuple[float, float] | None = None
         with self._lock:
+            generation = self._pos_generation
             cached = self._pos_cache
         if cached is not None:
             cpos, ts = cached
@@ -543,6 +563,8 @@ class MpvPlayer:
         pos: float | None = self._cmd_get("get_property", "time-pos", timeout=0.15)
         if pos is not None:
             with self._lock:
+                if generation != self._pos_generation:
+                    return None
                 self._pos_cache = (pos, time.monotonic())
         return pos
 
@@ -567,10 +589,14 @@ class MpvPlayer:
                     self._paused_since = None
         return ok
 
-    def set_volume(self, v: int) -> bool:
-        ok = self._cmd("set_property", "volume", v)
-        if ok:
-            self._volume = int(v)
+    def set_volume(self, v: int, *, expected_ipc: str | None = None) -> bool:
+        ipc = self._ipc
+        if expected_ipc is not None and ipc != expected_ipc:
+            return False
+        ok = self._cmd("set_property", "volume", v, expected_ipc=ipc)
+        with self._lock:
+            if ok and self._ipc == ipc:
+                self._volume = int(v)
         return ok
 
     def _wait_clip(self, clip: subprocess.Popen, timeout: float) -> None:
@@ -610,40 +636,23 @@ class MpvPlayer:
         restore_volume: int | None = None,
         timeout: float = 120.0,
     ):
-        """Play a single file (e.g. TTS WAV) and set up IPC so volume control works during playback.
+        """Play a clip while keeping playback controls on the music process.
 
-        Args:
-            path: Path to the audio file to play.
-            duck_volume: Optional volume level (0-100) to set after IPC is established
-                but before playback starts. Used for TTS ducking.
-            restore_volume: Optional volume level (0-100) to restore after playback completes.
-                If provided, the volume is restored atomically after the file finishes playing,
-                ensuring IPC is still available. This avoids a race where the caller restores
-                volume after play_file() returns but IPC has already been cleared.
-            timeout: Maximum time in seconds to wait for playback to complete.
-                Default 120s to accommodate TTS synthesis (up to 60s) + playback.
+        Duck and restore only the track that was active at clip startup.
+        The timeout in seconds bounds clip playback.
         """
         kw: dict = {}
         if _is_windows():
             kw["creationflags"] = 0x08000000  # CREATE_NO_WINDOW
         if self.stop_evt is not None and self.stop_evt.is_set():
             return  # shutting down: never launch a clip nobody will stop
-        # Dedicated IPC pipe for the clip so its volume can be ducked/restored
-        # while it plays (the clip is a separate mpv process). The music mpv's IPC
-        # (self._ipc set by play()) is saved and restored around the clip so the
-        # two tracks never target the wrong pipe.
         clip_ipc, clip_logf = self._ipc_log_paths(next(_ids))
-        old_ipc = None
+        with self._lock:
+            old_ipc = self._ipc
         ducked = False
         try:
-            with self._lock:
-                old_ipc = self._ipc
-            # Duck over the music pipe *before* switching to the clip pipe: the
-            # clip's pipe does not exist yet, so the old order waited 0.5 s,
-            # failed, and played the clip over unducked music.
-            ducked = duck_volume is not None and self.set_volume(int(duck_volume))
-            with self._lock:
-                self._ipc = clip_ipc
+            if old_ipc and duck_volume is not None:
+                ducked = self.set_volume(int(duck_volume), expected_ipc=old_ipc)
             # security review: argv list without shell; resolved mpv path
             clip = subprocess.Popen(  # nosec B603
                 self._base()
@@ -659,15 +668,13 @@ class MpvPlayer:
             kill_with_parent(clip)  # the TTS mpv dies with AutoDJ too
             self._wait_clip(clip, timeout)
         finally:
-            # Restore the music IPC *before* setting volume so set_volume()
-            # targets the music pipe, not the clip's pipe.  Without this the
-            # music volume stays ducked after a TTS clip finishes.
-            with self._lock:
-                if self._ipc == clip_ipc:
-                    self._ipc = old_ipc
-            if ducked and restore_volume is not None:
-                # security review: argv list without shell; executable is sys.executable or a resolved, configured tool path
-                self.set_volume(int(restore_volume))
+            if (
+                ducked
+                and restore_volume is not None
+                and self._ipc == old_ipc
+                and self._volume == duck_volume
+            ):
+                self.set_volume(int(restore_volume), expected_ipc=old_ipc)
             try:
                 os.remove(clip_logf)
             except OSError:

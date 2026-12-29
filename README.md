@@ -6,20 +6,10 @@ Formerly **AutoDJ**. Renamed to zAutoDJ in v0.4.0.
 
 ---
 
-## Bridge status
+## Validation
 
-`main` is green — all validation gates pass (pytest 965 passed / 1 skipped / 3 subtests passed in CI; 962 passed / 1 skipped on this Windows host with 3 pre-existing Wine-builder env failures unrelated, ruff clean, mypy clean, compileall clean). All 300 pull requests merged. No open PRs. No unresolved Critical/High findings.
-
-| Verification | Result | Evidence |
-|--------------|--------|----------|
-| Build (`compileall`) | PASS | `python -m compileall -q autodj tests tools` → exit 0 |
-| Tests (`pytest`) | PASS | 965 passed, 1 skipped, 3 subtests passed |
-| Lint (`ruff check`) | PASS | All checks passed |
-| Format (`ruff format --check`) | PASS | 183 files already formatted |
-| Type checking (`mypy`) | PASS | No issues found in 68 source files |
-| Secrets scan | Clean | `git ls-files | grep -E '(\.env|id_rsa|.*\.pem|.*\.key$)' \| grep -v '\.env.example$'` → empty |
-| Pull requests | All merged | 300 PRs; latest #301 feat: YouTube streaming optimization; no open/draft PRs |
-| Branch | `main` | Up to date with `origin/main`, working tree clean |
+See [GitHub Actions](https://github.com/cvsz/autodj/actions) for results by commit.
+Use the local validation commands below before submitting a change.
 
 > On this Windows host the default pytest temp directory is access-denied. Always pass `--basetemp` to a writable directory (e.g. `C:\Users\cvsz.ZEAZ\AppData\Local\Temp\opencode\pytest`).
 
@@ -220,7 +210,7 @@ It verifies every package the exe must contain, builds `dist\zAutoDJ.exe` with `
 Full installer with the bundled mpv folder:
 
 ```powershell
-.\scripts\build_installer.ps1 -RequireMpv -Version 0.4.0 -OutDir .
+.\scripts\build_installer.ps1 -RequireMpv -Version 0.4.3 -OutDir .
 ```
 
 See [docs/WINDOWS_BUILD.md](docs/WINDOWS_BUILD.md).
@@ -255,22 +245,11 @@ Full CI: `.github/workflows/ci.yml`, `.github/workflows/tests.yml`, `.github/wor
 
 ---
 
-## Verification summary
+## Playback checks
 
-| Verification | Result | Evidence |
-|--------------|--------|----------|
-| Build | PASS | `python -m compileall -q autodj tests tools` → exit 0 |
-| Ruff lint | PASS | `ruff check autodj tests tools` → All checks passed |
-| Ruff format | PASS | `ruff format --check autodj tests tools` → 183 files already formatted |
-| Type checking | PASS | `mypy autodj` → Success: no issues found in 68 source files |
-| ShellCheck | NOT RUN | `shellcheck` not installed on this Windows host |
-| Pytest (unit/func/integration) | PASS | 965 passed, 1 skipped, 3 subtests passed |
-| Missing dependency tests | PASS | Covered by build-env check pattern; all import tests pass |
-| Security audit | PASS | Bandit 0 findings; no committed secrets; all commits GPG-signed |
-| Docker build | NOT APPLICABLE | No Dockerfile-based release; Windows PyInstaller + NSIS |
-| Runtime validation | BLOCKED | Real Camfrog/mpv requires authorized test environment |
-
-The skipped test needs a signed exe; it passes 16/16 when one is provided.
+- During a TTS announcement, seek and pause should still control the music. Changing tracks during the announcement must not restore the previous track’s volume on the new track.
+- With a custom yt-dlp path or automatic discovery, mpv passes retry settings through `--ytdl-raw-options`. They apply to yt-dlp operations. Playback of an already resolved stream uses mpv’s own network handling.
+- Validate live audio and Camfrog integration on Windows separately from automated tests. Signed-executable checks require a signed build.
 
 ---
 

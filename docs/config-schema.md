@@ -1,6 +1,6 @@
 # Config schema — `config.toml`
 
-All `config.toml` keys, their Python types, defaults, valid ranges/choices, and examples. Values shown after `=` are the built-in defaults (shipped when a key is absent).
+All `config.toml` keys, their Python types, defaults, valid ranges/choices, and examples. The Default column describes values used when a key is absent. Examples may override those defaults.
 
 ## Core Bot Identity
 
@@ -50,11 +50,11 @@ All `config.toml` keys, their Python types, defaults, valid ranges/choices, and 
 | `yt_network_timeout` | float | `30.0` | 5–300 | `yt_network_timeout = 30.0` |
 | `yt_retries` | int | `10` | 1–100 | `yt_retries = 10` |
 | `yt_fragment_retries` | int | `10` | 1–100 | `yt_fragment_retries = 10` |
-| `audio_device` | text | `"auto"` | `"auto"` or wasapi/{GUID} | `audio_device = "auto"` |
+| `audio_device` | text | `""` | empty (mpv default), `"auto"`, or a device identifier | `audio_device = "auto"` |
 | `volume` | int | `70` | 0–100 | `volume = 70` |
 | `audio_fade` | bool | `true` | `true`/`false` | `audio_fade = true` |
-| `audio_fade_in_sec` | float | `1.2` | 0.1–10.0 | `audio_fade_in_sec = 1.2` |
-| `audio_fade_out_sec` | float | `1.5` | 0.1–10.0 | `audio_fade_out_sec = 1.5` |
+| `audio_fade_in_sec` | float | `1.2` | 0.1–10 | `audio_fade_in_sec = 1.2` |
+| `audio_fade_out_sec` | float | `1.5` | 0.1–10 | `audio_fade_out_sec = 1.5` |
 | `audio_normalize` | bool | `false` | `true`/`false` | `audio_normalize = false` |
 | `mpv_timeout` | float | `0.0` | 0–3600 | `mpv_timeout = 30.0` |
 
@@ -63,7 +63,7 @@ All `config.toml` keys, their Python types, defaults, valid ranges/choices, and 
 | Key | Type | Default | Range | Example |
 |-----|------|---------|-------|---------|
 | `music_dirs` | list | `[]` | list of path strings | `music_dirs = ["C:/Music"]` |
-| `autoplay_sources` | list | `["https://www.youtube.com/watch?v=HhVVVgYsBYw&t"]` | list of paths/URLs | `autoplay_sources = []` |
+| `autoplay_sources` | list | `[]` | list of paths/URLs | `autoplay_sources = []` |
 | `shuffle` | bool | `true` | `true`/`false` | `shuffle = true` |
 | `tts_voice` | text | `""` | any text | `tts_voice = ""` |
 | `tts_rate` | int | `170` | any int | `tts_rate = 170` |
@@ -73,7 +73,7 @@ All `config.toml` keys, their Python types, defaults, valid ranges/choices, and 
 
 | Key | Type | Default | Range | Example |
 |-----|------|---------|-------|---------|
-| `allowed_hosts` | list | `[youtube.com, youtu.be, music.youtube.com]` | list of host strings | `allowed_hosts = ["youtube.com"]` |
+| `allowed_hosts` | list | `["youtube.com", "youtu.be", "music.youtube.com"]` | list of host strings | `allowed_hosts = ["youtube.com"]` |
 | `max_requests_per_user` | int | `3` | 1–1000 | `max_requests_per_user = 3` |
 | `max_queue` | int | `50` | 1–100000 | `max_queue = 50` |
 | `max_duration` | int | `900` | 1–604800 | `max_duration = 900` |
@@ -88,7 +88,7 @@ All `config.toml` keys, their Python types, defaults, valid ranges/choices, and 
 | Key | Type | Default | Range | Example |
 |-----|------|---------|-------|---------|
 | `np_question_reply` | bool | `true` | `true`/`false` | `np_question_reply = true` |
-| `np_question_keywords` | list | 8 Thai/English keywords | list of strings | `np_question_keywords = ["what song"]` |
+| `np_question_keywords` | list | `["เพลงอะไร", "เพลงไร", "เพลงชื่อ", "ชื่อเพลง", "เพลงนี้ชื่อ", "what song", "whats playing", "what's playing", "song name"]` | list of strings | `np_question_keywords = ["what song"]` |
 | `np_question_cooldown` | float | `20.0` | 0–3600 | `np_question_cooldown = 20.0` |
 
 ## Now-playing / up-next templates
@@ -125,7 +125,7 @@ All `config.toml` keys, their Python types, defaults, valid ranges/choices, and 
 |-----|------|---------|-------|---------|
 | `log_file` | text | `""` | any text | `log_file = ""` |
 | `log_json` | bool | `false` | `true`/`false` | `log_json = false` |
-| `log_json_fields` | list | 9 fields | list of strings | `log_json_fields = ["request_id", "user"]` |
+| `log_json_fields` | list | `["request_id", "delivery_id", "user", "track_id", "generation", "attempt_id", "category", "stage", "state"]` | list of strings | `log_json_fields = ["request_id", "user"]` |
 
 ## Playlist Persistence
 
@@ -155,8 +155,8 @@ All `config.toml` keys, their Python types, defaults, valid ranges/choices, and 
 
 | Key | Type | Default | Range | Example |
 |-----|------|---------|-------|---------|
-| `auto_reply_enabled` | bool | `true` | `true`/`false` | `auto_reply_enabled = true` |
-| `auto_reply_interval` | float | `60.0` | 60–86400 | `auto_reply_interval = 60.0` |
+| `auto_reply_enabled` | bool | `false` | `true`/`false` | `auto_reply_enabled = true` |
+| `auto_reply_interval` | float | `300.0` | 60–86400 | `auto_reply_interval = 60.0` |
 | `auto_reply_file` | text | `"ads-list.json"` | any text | `auto_reply_file = "ads-list.json"` |
 
 ## IM Auto-reply
@@ -164,9 +164,9 @@ All `config.toml` keys, their Python types, defaults, valid ranges/choices, and 
 | Key | Type | Default | Range | Example |
 |-----|------|---------|-------|---------|
 | `im_auto_reply_enabled` | bool | `true` | `true`/`false` | `im_auto_reply_enabled = true` |
-| `im_auto_reply_message` | text | `"Thanks for your message! ..."` | any text | `im_auto_reply_message = "..."` |
-| `im_auto_reply_cooldown` | float | `60.0` | 10–3600 | `im_auto_reply_cooldown = 60.0` |
-| `im_join_room_message` | text | Thai join prompt | any text (`""` = none) | `im_join_room_message = ""` |
+| `im_auto_reply_message` | text | `"Thanks for your message! I'm a bot and will respond when I can. Use !help for commands."` | any text | `im_auto_reply_message = "..."` |
+| `im_auto_reply_cooldown` | float | `5.0` | 0–86400 | `im_auto_reply_cooldown = 60.0` |
+| `im_join_room_message` | text | `"กรุณาเข้าห้อง camfrog:join:{room} ก่อนขอเพลงครับ"` | any text (`""` = none) | `im_join_room_message = ""` |
 
 ## Autoplay
 
@@ -180,7 +180,7 @@ All `config.toml` keys, their Python types, defaults, valid ranges/choices, and 
 | Key | Type | Default | Range | Example |
 |-----|------|---------|-------|---------|
 | `admin_greeting_enabled` | bool | `true` | `true`/`false` | `admin_greeting_enabled = true` |
-| `admin_greeting_message` | text | Thai admin welcome | any text, `{admin}` field | `admin_greeting_message = "Welcome {admin}!"` |
+| `admin_greeting_message` | text | `"สวัสดีครับแอดมิน {admin} ยินดีต้อนรับกลับมา!"` | any text, `{admin}` field | `admin_greeting_message = "Welcome {admin}!"` |
 | `admin_greeting_cooldown` | float | `3600.0` | 60–86400 | `admin_greeting_cooldown = 3600.0` |
 
 ## IM Viewer
@@ -245,7 +245,7 @@ All `config.toml` keys, their Python types, defaults, valid ranges/choices, and 
 | Key | Type | Default | Range | Example |
 |-----|------|---------|-------|---------|
 | `welcome_message_enabled` | bool | `true` | `true`/`false` | `welcome_message_enabled = true` |
-| `welcome_message_message` | text | Thai welcome | any text, `{user}`, `{room}` fields | `welcome_message_message = "Welcome {user}!"` |
+| `welcome_message_message` | text | `"ยินดีต้อนรับ {user} เข้าสู่ {room} สถานีเพลง อัตโนมัติ 24/7 ชั่วโมง"` | any text, `{user}`, `{room}` fields | `welcome_message_message = "Welcome {user}!"` |
 | `welcome_message_cooldown` | float | `3600.0` | 60–86400 | `welcome_message_cooldown = 3600.0` |
 | `welcome_message_delay` | float | `0.0` | 0–3600 | `welcome_message_delay = 0.0` |
 | `join_line_regex` | regex | join/entered/เข้าสู่ห้อง | valid regex, `(?P<user>...)` group | `join_line_regex = "^...(?P<user>...) has joined"` |
@@ -286,7 +286,7 @@ All `config.toml` keys, their Python types, defaults, valid ranges/choices, and 
 
 | Key | Type | Default | Range | Example |
 |-----|------|---------|-------|---------|
-| `config_hot_reload` | bool | `true` | `true`/`false` | `config_hot_reload = true` |
+| `config_hot_reload` | bool | `false` | `true`/`false` | `config_hot_reload = true` |
 
 ## Plugin System
 
@@ -312,9 +312,9 @@ All `config.toml` keys, their Python types, defaults, valid ranges/choices, and 
 | `ai_api_key` | text | `""` | any text | `ai_api_key = "nvapi-..."` |
 | `ai_base_url` | text | `"https://integrate.api.nvidia.com/v1"` | any text (https) | `ai_base_url = "https://integrate.api.nvidia.com/v1"` |
 | `ai_model` | text | `"nvidia/llama-3.3-nemotron-super-49b-v1.5"` | any text | `ai_model = "nvidia/llama-3.3-nemotron-super-49b-v1.5"` |
-| `ai_system_prompt` | text | system prompt string | any text | `ai_system_prompt = "You are AutoDJ..."` |
+| `ai_system_prompt` | text | `"You are AutoDJ, a music bot in a Camfrog room powered by NVIDIA AI. Keep replies short, friendly, and on-topic. Do not claim to play music unless asked."` | any text | `ai_system_prompt = "You are AutoDJ..."` |
 | `ai_max_chars` | int | `200` | 1–2000 | `ai_max_chars = 200` |
-| `ai_user_cooldown` | float | `30.0` | 0–86400 | `ai_user_cooldown = 30.0` |
+| `ai_user_cooldown` | float | `5.0` | 0–86400 | `ai_user_cooldown = 30.0` |
 
 ## Multi-platform streaming `[streams]`
 
