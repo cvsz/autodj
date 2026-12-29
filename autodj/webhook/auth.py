@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import re
 import threading
 import time
 from typing import TYPE_CHECKING
@@ -148,6 +149,8 @@ async def verify_webhook_signature(request: Request) -> bool:
     timestamp = request.headers.get("X-Timestamp")
     if not signature or not timestamp:
         raise HTTPException(status_code=401, detail="Missing signature")
+    if not re.fullmatch(r"[0-9a-fA-F]{64}", signature):
+        raise HTTPException(status_code=401, detail="Invalid signature")
     now = time.time()
     _check_fresh(timestamp, now)
 

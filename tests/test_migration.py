@@ -226,3 +226,78 @@ def test_migrate_without_registry_values(tmp_path, monkeypatch):
 
     cfg = Config.load(str(p))
     assert "mpv.exe" in cfg.mpv_path
+
+
+def test_existing_custom_path_with_placeholder_substring_is_preserved(tmp_path, monkeypatch):
+    import autodj.migrate as migrate_mod
+
+    custom_dir = tmp_path / "XXX audio #1"
+    custom_dir.mkdir()
+    custom = custom_dir / "mpv.exe"
+    custom.write_bytes(b"synthetic fixture")
+    fallback = tmp_path / "mpv"
+    fallback.mkdir()
+    (fallback / "mpv.exe").write_bytes(b"synthetic fallback")
+    monkeypatch.setattr(migrate_mod, "_read_registry_values", dict)
+
+    original = f"mpv_path = '{custom.as_posix()}'\n"
+    p = Path(_write_config(tmp_path, original))
+    assert migrate_config(p) == []
+    assert migration_needed(p) is False
+    assert p.read_text("utf-8") == original
+    assert not p.with_suffix(".toml.bak").exists()
+
+
+def test_nested_path_is_not_a_root_placeholder(tmp_path, monkeypatch):
+    import autodj.migrate as migrate_mod
+
+    fallback = tmp_path / "mpv"
+    fallback.mkdir()
+    (fallback / "mpv.exe").write_bytes(b"synthetic fallback")
+    monkeypatch.setattr(migrate_mod, "_read_registry_values", dict)
+
+    original = (
+        'mpv_path = "C:/custom/mpv.exe"\n[streams.platforms.youtube]\nmpv_path = "REPLACE_ME"\n'
+    )
+    p = Path(_write_config(tmp_path, original))
+    assert detect_placeholders(original) == {}
+    assert migration_needed(p) is False
+    assert migrate_config(p) == []
+    assert p.read_text("utf-8") == original
+    assert not p.with_suffix(".toml.bak").exists()
+
+
+def test_malformed_config_has_no_migratable_settings(tmp_path):
+    original = 'mpv_path = "REPLACE_ME"\n[broken\n'
+    p = Path(_write_config(tmp_path, original))
+    assert detect_placeholders(original) == {}
+    assert migration_needed(p) is False
+    assert migrate_config(p) == []
+    assert p.read_text("utf-8") == original
+    assert not p.with_suffix(".toml.bak").exists()
+
+
+def test_exact_legacy_placeholder_tokens_are_detected():
+    from autodj.migrate import PLACEHOLDER_TOKENS
+
+    for token in PLACEHOLDER_TOKENS:
+        assert detect_placeholders(f'mpv_path = "{token.upper()}"') == {
+            "mpv_path": token.upper(),
+        }
+
+
+def test_unsupported_root_key_layout_does_not_rewrite_nested_setting(tmp_path, monkeypatch):
+    """A valid quoted root key must not cause the legacy writer to edit a nested key."""
+    import autodj.migrate as migrate_mod
+
+    fallback = tmp_path / "mpv"
+    fallback.mkdir()
+    (fallback / "mpv.exe").write_bytes(b"synthetic fallback")
+    monkeypatch.setattr(migrate_mod, "_read_registry_values", dict)
+
+    original = '"mpv_path" = "REPLACE_ME"\n[streams.platforms.youtube]\nmpv_path = "custom.exe"\n'
+    p = Path(_write_config(tmp_path, original))
+    changes = migrate_config(p)
+    assert not any("replaced" in change for change in changes)
+    assert p.read_text("utf-8") == original
+    assert not p.with_suffix(".toml.bak").exists()

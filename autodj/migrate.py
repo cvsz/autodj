@@ -13,7 +13,7 @@ import os
 import tomllib
 from pathlib import Path
 
-from .discover import save_config
+from .discover import save_config, update_config_text
 from .paths import _expand_environment, application_dir
 
 log = logging.getLogger("autodj")
@@ -55,13 +55,9 @@ if os.name == "nt":
 
 def _is_placeholder(value: str) -> bool:
     """Return True if *value* looks like an installer placeholder."""
-    v = value.strip().strip('"').strip("'").lower()
-    if not v:
-        return True  # empty string for a path that should be set
-    for token in PLACEHOLDER_TOKENS:
-        if token in v:
-            return True
-    return False
+    v = value.strip().lower()
+    # Match only complete legacy markers, never legitimate path substrings.
+    return not v or v in PLACEHOLDER_TOKENS
 
 
 def _discover_path(key: str, config_dir: Path, registry_value: str | None = None) -> str | None:
@@ -134,31 +130,20 @@ def _read_registry_values() -> dict[str, str]:
 
 
 def detect_placeholders(text: str) -> dict[str, str]:
-    """Scan config text for placeholder/invalid values.
+    """Return legacy placeholders from the top-level executable path settings.
 
-    Returns {key: raw_value} for keys whose values look like placeholders.
-    Only checks keys that are known executable paths (mpv_path, ytdlp_path).
+    Malformed TOML cannot be migrated. Parsing first prevents comments, quoted
+    strings or unrelated nested settings from being mistaken for root keys.
     """
-    found: dict[str, str] = {}
-    for line in text.splitlines():
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#"):
-            continue
-        if "=" not in stripped:
-            continue
-        key, _, value = stripped.partition("=")
-        key = key.strip()
-        if key not in ("mpv_path", "ytdlp_path"):
-            continue
-        # Strip inline comment
-        val_part = value.split("#", 1)[0].strip()
-        # Strip surrounding quotes
-        if (val_part.startswith('"') and val_part.endswith('"')) or (
-            val_part.startswith("'") and val_part.endswith("'")
-        ):
-            val_part = val_part[1:-1]
-        if _is_placeholder(val_part):
-            found[key] = val_part
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError:
+        return {}
+    found = {}
+    for key in RELATIVE_EXECUTABLE_PATHS:
+        value = data.get(key)
+        if isinstance(value, str) and _is_placeholder(value):
+            found[key] = value
     return found
 
 
@@ -184,7 +169,7 @@ def migrate_config(config_path: str | Path) -> list[str]:
         return []
 
     try:
-        tomllib.loads(text)
+        parsed = tomllib.loads(text)
     except tomllib.TOMLDecodeError:
         log.warning("config %r is not valid TOML; skipping migration", p)
         return []
@@ -213,6 +198,10 @@ def migrate_config(config_path: str | Path) -> list[str]:
         # Report placeholders that couldn't be resolved, but don't modify the file
         return changes
 
+    if not _safe_config_rewrite(text, parsed, updates):
+        log.warning("config migration cannot safely rewrite %r; leaving unchanged", p)
+        return _kept_placeholders(placeholders, updates, "unsafe config rewrite")
+
     # save_config() handles backup (.bak), atomic write (.tmp + replace),
     # comment preservation, and TOML re-validation.
     if save_config(str(p), updates):
@@ -220,7 +209,28 @@ def migrate_config(config_path: str | Path) -> list[str]:
         return changes
 
     log.warning("config migration write failed for %r", p)
-    return changes
+    return _kept_placeholders(placeholders, updates, "migration write failed")
+
+
+def _safe_config_rewrite(text: str, parsed: dict, updates: dict[str, str]) -> bool:
+    # The existing text writer handles ordinary bare keys; prove its result
+    # changes only the intended root settings before allowing it to write.
+    # A quoted key, multiline string, or nested same-named key can otherwise
+    # produce valid TOML with the wrong settings changed.
+    expected = {**parsed, **updates}
+    try:
+        return tomllib.loads(update_config_text(text, dict[str, object](updates))) == expected
+    except tomllib.TOMLDecodeError:
+        return False
+
+
+def _kept_placeholders(
+    placeholders: dict[str, str], updates: dict[str, str], reason: str
+) -> list[str]:
+    return [
+        f"{key}: placeholder '{value}' kept ({reason if key in updates else 'no valid path discovered'})"
+        for key, value in placeholders.items()
+    ]
 
 
 def migration_needed(config_path: str | Path) -> bool:

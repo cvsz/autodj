@@ -123,3 +123,28 @@ def test_duplicate_api_keys_are_rejected():
 def test_invalid_duration_is_rejected():
     with pytest.raises(AuthError):
         _manager(jwt_expiry="forever")
+
+
+@pytest.mark.parametrize("missing", ["exp", "iat", "nbf"])
+def test_token_requires_time_claims(missing):
+    mgr = _manager()
+    payload = mgr.validate_token(mgr.generate_play_token("stream-1")).to_dict()
+    del payload[missing]
+    token = jwt.encode(payload, SECRET, algorithm="HS256")
+    assert not authorize(mgr, token, "play", "stream-1", "")
+
+
+@pytest.mark.parametrize("change", [{"ip": 4}, {"sub": "bad/stream"}, {"stream_id": "other"}])
+def test_invalid_token_claims_fail_closed(change):
+    mgr = _manager()
+    payload = mgr.validate_token(mgr.generate_play_token("stream-1")).to_dict()
+    token = jwt.encode(payload | change, SECRET, algorithm="HS256")
+    with pytest.raises(InvalidTokenError):
+        mgr.validate_token(token)
+    assert not authorize(mgr, token, "play", "stream-1", "")
+
+
+@pytest.mark.parametrize("expiry", ["nanh", "infh"])
+def test_nonfinite_token_expiry_rejected(expiry):
+    with pytest.raises(AuthError):
+        _manager(jwt_expiry=expiry)

@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       pr_number:
-        description: 'PR number to fix (optional)'
+        description: 'Optional PR context (metadata only; validates main)'
         required: false
         type: string
 
@@ -16,94 +16,41 @@ concurrency:
 
 permissions:
   contents: read
-  pull-requests: write
-  issues: write
 
 jobs:
-  validate-secrets:
-    name: Validate required secrets
+  auto-fix-prs:
+    name: Read-only repository audit
     runs-on: ubuntu-latest
-    outputs:
-      all-present: ${{ steps.check.outputs.all-present }}
+    timeout-minutes: 10
     steps:
-      - name: Check required secrets
-        id: check
+      - name: Validate dispatch input
         env:
-          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
-          GPG_SIGNING_KEY: ${{ secrets.GPG_SIGNING_KEY }}
-          POLIEDBC_PAT: ${{ secrets.POLIEDBC_PAT }}
+          PR_NUMBER: ${{ inputs.pr_number }}
         run: |
-          MISSING=""
-          [ -z "$GPG_PASSPHRASE" ] && MISSING="$MISSING GPG_PASSPHRASE"
-          [ -z "$GPG_SIGNING_KEY" ] && MISSING="$MISSING GPG_SIGNING_KEY"
-          [ -z "$POLIEDBC_PAT" ] && MISSING="$MISSING POLIEDBC_PAT"
-          if [ -n "$MISSING" ]; then
-            echo "::error::Required secrets not set:$MISSING"
-            echo "all-present=false" >> $GITHUB_OUTPUT
+          if [[ -n "$PR_NUMBER" && ! "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::Invalid PR number"
             exit 1
           fi
-          echo "all-present=true" >> $GITHUB_OUTPUT
 
-  auto-fix-prs:
-    name: Auto-fix open PRs
-    needs: validate-secrets
-    if: needs.validate-secrets.outputs.all-present == 'true'
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout base branch (read-only, no credentials)
+      - name: Checkout without persisted credentials
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          fetch-depth: 0
           persist-credentials: false
-          ref: ${{ github.event.inputs.pr_number && format('refs/pull/{0}/merge', github.event.inputs.pr_number) || github.ref }}
+          ref: main
 
-      - name: Configure git identity (local only, no signing)
+      - name: Validate trusted baseline
+        env:
+          PR_NUMBER: ${{ inputs.pr_number }}
         run: |
-          git config user.name "cvsz"
-          git config user.email "cvsz@seaza.com"
-          git config commit.gpgsign false
-
-      - name: Install dependencies
-        run: |
-          # The Microsoft package repository for Ubuntu 26.04 ("resolute") is
-          # unavailable (403 Forbidden / unsigned) and breaks apt-get update.
-          # Remove its sources.list entries so apt can refresh the Ubuntu
-          # archives and install ruby / python3-pip from the official mirrors.
-          sudo rm -f /etc/apt/sources.list.d/microsoft*.list 2>/dev/null || true
-          sudo rm -f /etc/apt/sources.list.d/prod*.list 2>/dev/null || true
-          sudo apt-get update -y
-          sudo apt-get install -y ruby python3-pip
-          pip3 install pyyaml
-
-      - name: Run auto-fix checks (read-only validation)
-        id: autofix
-        run: |
-          FIX_COUNT=0
-
-          # Check for secret-bearing files (read-only, no modification)
-          SECRET_FILES="$(git ls-files | grep -E '(^|/)(\\.env$|id_rsa|id_ed25519|.*\\.pem|.*\\.key)$' | grep -v '^\\.env\\.example$' || true)"
-          if [ -n "$SECRET_FILES" ]; then
-            echo "Found secret-bearing files: $SECRET_FILES"
-            SECRET_COUNT=$(echo "$SECRET_FILES" | grep -c .)
-            FIX_COUNT=$((FIX_COUNT + SECRET_COUNT))
+          set -euo pipefail
+          python3 scripts/validate_repo.py
+          if git ls-files | grep -E '(^|/)(\.env|id_rsa|id_ed25519|.*\.pem|.*\.key)$' | grep -v '^\.env\.example$'; then
+            echo "::error::Potential secret-bearing file is tracked."
+            exit 1
           fi
-
-          # Check for missing .gitignore (read-only)
-          if [ ! -f .gitignore ]; then
-            echo "Missing .gitignore"
-            FIX_COUNT=$((FIX_COUNT + 1))
+          test -f .gitignore
+          printf 'Trusted baseline main commit: %s\n' "$(git rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
+          if [[ -n "$PR_NUMBER" ]]; then
+            printf 'PR %s is context only; no PR source was evaluated.\n' "$PR_NUMBER" >> "$GITHUB_STEP_SUMMARY"
           fi
-
-          echo "FIX_COUNT=$FIX_COUNT" >> $GITHUB_ENV
-          echo "Issues found: $FIX_COUNT"
-
-      - name: Report results
-        run: |
-          echo "Auto-fix completed. Issues found: ${FIX_COUNT:-0}"
-          if [ "${FIX_COUNT:-0}" -gt 0 ]; then
-            echo "## Auto-fix Results" >> $GITHUB_STEP_SUMMARY
-            echo "- Issues found: ${FIX_COUNT}" >> $GITHUB_STEP_SUMMARY
-            echo "- Repo: ${{ github.repository }}" >> $GITHUB_STEP_SUMMARY
-            echo "PR-triggered signing and push are disabled. Use workflow_dispatch to apply fixes." >> $GITHUB_STEP_SUMMARY
-          fi
+          echo 'Report only: no fixes, signatures, pushes or reviews were performed.' >> "$GITHUB_STEP_SUMMARY"

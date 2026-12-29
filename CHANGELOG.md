@@ -1,3 +1,13 @@
+## Unreleased
+
+- Harden playback control and per-track ownership; distinguish incomplete playback from genuine completion.
+- Improve configuration validation and recovery when optional state files are malformed or persistence fails.
+- Keep GUI refresh and queue actions responsive and consistent; fail closed when Windows single-instance protection is unavailable.
+- Enforce defensive request validation and report-only CI audits; require valid final artifact signatures before publication.
+- Use provisioned NSIS and fail closed when the compiler is unavailable; verify hosted Windows builds separately.
+
+These changes require exact-commit CI, independent review and platform qualification. A signed Git commit does not establish Authenticode, installer or live Camfrog readiness.
+
 ## 0.4.3 — 2026-12-14
 
 - **Recorder was non-functional** - `RecorderManager` called `Popen.start()`/`Popen.process`, neither of which exists on `subprocess.Popen`: every recording thread died with `AttributeError`, the recording stayed in `starting`, and `on_complete` was never invoked because the callback was never stored. It also never drained ffmpeg's stderr pipe (ffmpeg blocks once the OS buffer fills) and released its `RLock` twice on completion. Fixed: Popen is used directly, the callback is stored and invoked, stderr is drained by a bounded reader thread, and lock use is balanced.

@@ -22,6 +22,7 @@ from tkinter import font as tkfont
 
 from .clipkeys import clip_action
 from .library import MEDIA
+from .models import Track
 from .theme import Theme, apply_theme, shade
 from .visuals import (
     aurora_offset,
@@ -710,6 +711,8 @@ class App(tk.Tk):
         self._vc = None
         self._tab = "queue"
         self._closing = False
+        self._position_worker: threading.Thread | None = None
+        self._position_sample: tuple[Track, float, float, float] | None = None
         self._anim_err = False
         self._settings_win: tk.Frame | None = None  # in-window settings panel (#226)
         self._settings_visible: bool = False
@@ -3447,7 +3450,7 @@ class App(tk.Tk):
 
         def run():
             passed, msg = self.e.voteskip("operator")
-            self.after(0, lambda: self._show_voteskip_result(passed, msg))
+            self._ui(self._show_voteskip_result, passed, msg)
 
         self._off_thread(run)
 
@@ -3679,11 +3682,13 @@ class App(tk.Tk):
         if i >= len(self._q_tracks):
             return
         t = self._q_tracks[i]
-        # Remove from current position and re-add to the front of the queue so it plays next
-        self.e.queue.remove_track(t)
-        # dedupe=False: a same-title request already queued would otherwise
-        # make add_request refuse the insert, and the track was just removed.
-        self.e.queue.add_request(t, position=0, dedupe=False)
+        # The selected row can already have been removed or popped by playback.
+        # Check and move atomically so a stale row cannot resurrect a track.
+        with self.e.queue.lock:
+            if not self.e.queue.remove_track(t):
+                return
+            # Preserve intentionally duplicated titles/requesters.
+            self.e.queue.add_request(t, position=0, dedupe=False)
         self.e.wake.set()
         # The room reads this message: name the real requester, not "you".
         self.e.say(self.e.t("queued_one", pos=1, title=t.title, dur=t.dur, user=t.requester))
@@ -4371,7 +4376,37 @@ class App(tk.Tk):
 
     def _refresh(self):
         """Poll the engine snapshot and refresh all GUI sections."""
-        s = self.e.snapshot()
+        s = self.e.snapshot(query_position=False)
+        current = s["current"]
+        started_at = self.e.started_at
+        sample = self._position_sample
+        if (
+            sample is not None
+            and sample[0] is current
+            and sample[1] == started_at
+            and time.monotonic() - sample[3] <= 1.0
+        ):
+            s["position"] = sample[2]
+        # At most one position poll in flight. The worker never touches Tk;
+        # the next frame uses its sample if playback ownership still matches.
+        if (
+            current is not None
+            and not self._closing
+            and (self._position_worker is None or not self._position_worker.is_alive())
+        ):
+
+            def poll_position():
+                try:
+                    position = self.e.position()
+                    if self.e.current is current and self.e.started_at == started_at:
+                        self._position_sample = (current, started_at, position, time.monotonic())
+                except Exception:
+                    log.debug("GUI position poll failed", exc_info=True)
+
+            self._position_worker = threading.Thread(
+                target=poll_position, daemon=True, name="autodj-gui-position"
+            )
+            self._position_worker.start()
         self._refresh_now_playing(s)
         self._refresh_next_and_volume(s)
         self._refresh_im()

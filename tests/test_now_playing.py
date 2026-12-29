@@ -384,7 +384,14 @@ def test_tts_play_file_ducks_and_restores_music(monkeypatch):
 
     p = MpvPlayer(Config(), threading.Event())
     vols: list[int] = []
-    monkeypatch.setattr(p, "set_volume", lambda v: vols.append(v) or True)
+    p._ipc = "music"
+
+    def record_volume(command, prop, v, **kwargs):
+        assert (command, prop, p._ipc) == ("set_property", "volume", "music")
+        vols.append(v)
+        return True
+
+    monkeypatch.setattr(p, "_cmd", record_volume)
 
     class FakeClip:  # never start a real mpv in tests (CI has none)
         def wait(self, timeout=None):
@@ -397,9 +404,7 @@ def test_tts_play_file_ducks_and_restores_music(monkeypatch):
 
 
 def test_play_file_sets_up_ipc_and_restores_it(monkeypatch):
-    """play_file must establish a dedicated IPC pipe for the clip so volume
-    duck/restore actually reach mpv, and must clear self._ipc afterwards so the
-    music track's IPC is unaffected."""
+    """Clip IPC stays separate while duck and restore target music."""
     import threading
 
     from autodj.config import Config
@@ -407,7 +412,14 @@ def test_play_file_sets_up_ipc_and_restores_it(monkeypatch):
 
     p = MpvPlayer(Config(), threading.Event())
     vols: list[int] = []
-    monkeypatch.setattr(p, "set_volume", lambda v: vols.append(v) or True)
+    p._ipc = "music"
+
+    def record_volume(command, prop, v, **kwargs):
+        assert (command, prop, p._ipc) == ("set_property", "volume", "music")
+        vols.append(v)
+        return True
+
+    monkeypatch.setattr(p, "_cmd", record_volume)
 
     captured: dict[str, object] = {}
 
@@ -432,8 +444,8 @@ def test_play_file_sets_up_ipc_and_restores_it(monkeypatch):
     assert any(str(a).startswith("--log-file=") for a in cmd), "clip must get --log-file"
     assert "--volume=100" in cmd, "clip must run at full volume"
     assert vols == [20, 70], f"duck then restore expected, got {vols}"
-    # IPC cleared after the clip finishes (music track IPC untouched).
-    assert p._ipc is None, f"self._ipc should be cleared after play_file, got {p._ipc!r}"
+    assert p._ipc == "music"
+    assert "--input-ipc-server=music" not in cmd
 
 
 def test_player_never_starts_mpv_after_shutdown(monkeypatch):

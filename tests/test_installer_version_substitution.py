@@ -8,6 +8,7 @@ silently name an artifact with the wrong version.
 
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -17,6 +18,7 @@ RENDER = ROOT / "scripts" / "render_installer_nsi.py"
 PS1 = ROOT / "scripts" / "build_installer.ps1"
 SH = ROOT / "scripts" / "build_installer_linux.sh"
 RELEASE = ROOT / ".github" / "workflows" / "release.yml"
+WINDOWS_BUILD = ROOT / ".github" / "workflows" / "windows-build.yml"
 
 
 def _render(tmp_path: Path, template: str, version: str = "0.3.6"):
@@ -86,7 +88,25 @@ def test_release_workflow_passes_app_version_without_tag_prefix():
     # start.bat/check.bat/readme.txt and passes /DAPP_VERSION, checked above); calling
     # makensis directly aborted the v0.3.11 release on 'dist\start.bat -> no files found'.
     assert "scripts/build_installer.ps1 -Version $version" in workflow
-    assert "makensis.exe" not in workflow
+    # Allow tool discovery but never compilation in the workflow itself.
+    # The only direct NSIS invocation is the preflight's /VERSION probe.
+    for path in (RELEASE, WINDOWS_BUILD):
+        lines = [
+            line.strip()
+            for line in path.read_text(encoding="utf-8").splitlines()
+            if not line.lstrip().startswith("#")
+        ]
+        compiler_references = [
+            line for line in lines if re.search(r"\bmakensis(?:\.exe)?\b", line, re.I)
+        ]
+        assert compiler_references == [
+            "$compiler = (Get-Command makensis.exe -ErrorAction SilentlyContinue).Source",
+            '$candidate = Join-Path $directory "makensis.exe"',
+        ]
+        preflight_invocations = [line for line in lines if re.match(r"&\s*\$compiler\b", line)]
+        assert preflight_invocations == ["& $compiler /VERSION"]
+        assert not any("installer.nsi" in line.lower() for line in lines)
+        assert "scripts/build_installer.ps1 -Version $version" in "\n".join(lines)
     assert "/DVERSION=${{ github.ref_name }}" not in workflow
     # Tags are vX.Y.Z while pyproject/NSIS use X.Y.Z.
     assert "GITHUB_REF_NAME" in workflow

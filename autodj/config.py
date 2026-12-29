@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import difflib
 import logging
+import math
 import os
 import re
 import tomllib
@@ -655,11 +656,15 @@ def _validate_streams(streams_cfg: dict, where: str) -> None:
         return  # nothing more to validate when disabled
 
     max_concurrent = streams_cfg.get("max_concurrent_streams", 16)
-    if not isinstance(max_concurrent, int) or not 1 <= max_concurrent <= 256:
+    if not _is_type(max_concurrent, int) or not 1 <= max_concurrent <= 256:
         raise ConfigError(f"{where}: 'streams.max_concurrent_streams' must be 1-256")
 
     registry_ttl = streams_cfg.get("registry_ttl_seconds", 86400.0)
-    if not isinstance(registry_ttl, (int, float)) or registry_ttl <= 0:
+    if (
+        not _is_type(registry_ttl, float)
+        or (isinstance(registry_ttl, float) and not math.isfinite(registry_ttl))
+        or registry_ttl <= 0
+    ):
         raise ConfigError(f"{where}: 'streams.registry_ttl_seconds' must be > 0")
 
     _validate_streams_platforms(streams_cfg.get("platforms", {}), where)
@@ -669,19 +674,17 @@ def _validate_streams(streams_cfg: dict, where: str) -> None:
 
 def _validate_streams_auth(auth_cfg: dict, where: str) -> None:
     if not isinstance(auth_cfg, dict):
-        return
+        raise ConfigError(f"{where}: 'streams.auth' must be a table")
     enable = auth_cfg.get("enable", False)
     if not isinstance(enable, bool):
         raise ConfigError(f"{where}: 'streams.auth.enable' must be true/false")
     jwt_secret = auth_cfg.get("jwt_secret", "")
+    if not isinstance(jwt_secret, str):
+        raise ConfigError(f"{where}: 'streams.auth.jwt_secret' must be text")
     if jwt_secret and len(jwt_secret) < 32:
         raise ConfigError(f"{where}: 'streams.auth.jwt_secret' must be at least 32 characters")
     api_keys = auth_cfg.get("api_keys", [])
-    if not isinstance(api_keys, list):
-        raise ConfigError(f"{where}: 'streams.auth.api_keys' must be a list")
-    for key in api_keys:
-        if not isinstance(key, str) or len(key) < 16:
-            raise ConfigError(f"{where}: each 'streams.auth.api_keys' entry must be >= 16 chars")
+    _validate_api_keys(api_keys, where)
     # Fail closed: enabling auth without usable credentials must not start
     # unauthenticated streaming.
     if enable:
@@ -693,6 +696,14 @@ def _validate_streams_auth(auth_cfg: dict, where: str) -> None:
             raise ConfigError(
                 f"{where}: 'streams.auth.api_keys' must not be empty when streams.auth.enable = true"
             )
+
+
+def _validate_api_keys(api_keys: object, where: str) -> None:
+    if not isinstance(api_keys, list):
+        raise ConfigError(f"{where}: 'streams.auth.api_keys' must be a list")
+    for key in api_keys:
+        if not isinstance(key, str) or len(key) < 16:
+            raise ConfigError(f"{where}: each 'streams.auth.api_keys' entry must be >= 16 chars")
 
 
 def _validate_streams_platforms(platforms_cfg: dict, where: str) -> None:
@@ -715,15 +726,15 @@ def _validate_streams_platforms(platforms_cfg: dict, where: str) -> None:
 
 def _validate_streams_recorder(recorder_cfg: dict, where: str) -> None:
     if not isinstance(recorder_cfg, dict):
-        return
+        raise ConfigError(f"{where}: 'streams.recorder' must be a table")
     max_active = recorder_cfg.get("max_active", 64)
-    if not isinstance(max_active, int) or not 1 <= max_active <= 256:
+    if not _is_type(max_active, int) or not 1 <= max_active <= 256:
         raise ConfigError(f"{where}: 'streams.recorder.max_active' must be 1-256")
 
 
 def _validate_streams_transcoder(transcoder_cfg: dict, where: str) -> None:
     if not isinstance(transcoder_cfg, dict):
-        return
+        raise ConfigError(f"{where}: 'streams.transcoder' must be a table")
     worker_count = transcoder_cfg.get("worker_count", 2)
-    if not isinstance(worker_count, int) or not 1 <= worker_count <= 16:
+    if not _is_type(worker_count, int) or not 1 <= worker_count <= 16:
         raise ConfigError(f"{where}: 'streams.transcoder.worker_count' must be 1-16")

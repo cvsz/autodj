@@ -134,3 +134,8 @@ def test_extensions_are_bounded(run):
     )
     assert left == 0  # one initial wait + MAX_OVERRUN_EXTENSIONS extensions, no more
     assert proc.terminated and ok is False
+
+
+def test_short_track_immediate_failure_is_not_eof(run):
+    ok, *_ = run([(1, False)], {}, duration=4.0)
+    assert not ok
