@@ -105,7 +105,7 @@ jobs:
       - name: Install NSIS
         run: |
           # Use the tool provisioned by the trusted hosted runner image.
-          # An MZ header alone cannot authenticate a downloaded installer.
+          # Otherwise bootstrap a pinned portable package, verified before extraction.
           $compiler = (Get-Command makensis.exe -ErrorAction SilentlyContinue).Source
           if (-not $compiler) {
             foreach ($directory in @("C:\Program Files (x86)\NSIS", "C:\Program Files\NSIS")) {
@@ -117,7 +117,7 @@ jobs:
             }
           }
           if (-not $compiler) {
-            throw "NSIS is not provisioned; no verified installer source is configured."
+            $compiler = & ./scripts/bootstrap_nsis.ps1 -Destination (Join-Path $env:RUNNER_TEMP ("nsis-3.13-" + [guid]::NewGuid().ToString("N")))
           }
           & $compiler /VERSION
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

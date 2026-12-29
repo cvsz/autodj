@@ -41,3 +41,23 @@ def test_codeql_keeps_required_python_check_and_adds_actions_analysis():
     assert "languages: actions" in actions_job
     assert "build-mode: none" in actions_job
     assert "codeql-action/analyze@" in actions_job
+
+
+def test_privileged_audits_checkout_only_trusted_default_branch():
+    for filename in ("auto-fix-open-prs.yml", "automated-audit-review-approve.yml"):
+        text = (WORKFLOWS / filename).read_text(encoding="utf-8")
+        assert "refs/pull/" not in text
+        assert "ref: main" in text
+        assert "trusted baseline" in text.lower()
+
+
+def test_nsis_fallback_pins_package_and_payload_before_probe():
+    path = WORKFLOWS.parents[1] / "scripts" / "bootstrap_nsis.ps1"
+    text = path.read_text(encoding="utf-8")
+    assert "c3597a5bbb40521bad9e762b3175b8bcde4768fb8a51376471a3d8293a2e86f2" in text
+    assert "ba63dffc4410ee89193e1cb5a41989991bd77c61068da17e3156d136b7b0b3d8" in text
+    assert "Get-FileHash" in text
+    assert "ExtractToDirectory" in text
+    for filename in ("release.yml", "windows-build.yml"):
+        workflow = (WORKFLOWS / filename).read_text(encoding="utf-8")
+        assert "scripts/bootstrap_nsis.ps1" in workflow

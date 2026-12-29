@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       pr_number:
-        description: 'Optional PR number for read-only validation'
+        description: 'Optional PR context (metadata only; validates main)'
         required: false
         type: string
 
@@ -36,9 +36,11 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-          ref: ${{ inputs.pr_number && format('refs/pull/{0}/head', inputs.pr_number) || github.ref }}
+          ref: main
 
-      - name: Validate repository
+      - name: Validate trusted baseline
+        env:
+          PR_NUMBER: ${{ inputs.pr_number }}
         run: |
           set -euo pipefail
           python3 scripts/validate_repo.py
@@ -47,5 +49,8 @@ jobs:
             exit 1
           fi
           test -f .gitignore
-          printf 'Validated commit: %s\n' "$(git rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Trusted baseline main commit: %s\n' "$(git rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
+          if [[ -n "$PR_NUMBER" ]]; then
+            printf 'PR %s is context only; no PR source was evaluated.\n' "$PR_NUMBER" >> "$GITHUB_STEP_SUMMARY"
+          fi
           echo 'Report only: no fixes, signatures, pushes or reviews were performed.' >> "$GITHUB_STEP_SUMMARY"

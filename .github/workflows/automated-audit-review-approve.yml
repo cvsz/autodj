@@ -4,11 +4,11 @@ on:
   workflow_dispatch:
     inputs:
       pr_number:
-        description: 'PR number to audit (report only)'
-        required: true
+        description: 'Optional PR context (metadata only; validates main)'
+        required: false
         type: string
       sha:
-        description: 'Optional expected PR head SHA'
+        description: 'Optional expected trusted main SHA'
         required: false
         type: string
 
@@ -30,7 +30,7 @@ jobs:
           PR_NUMBER: ${{ inputs.pr_number }}
           EXPECTED_SHA: ${{ inputs.sha }}
         run: |
-          if [[ ! "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]]; then
+          if [[ -n "$PR_NUMBER" && ! "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]]; then
             echo "::error::Invalid PR number"
             exit 1
           fi
@@ -39,13 +39,13 @@ jobs:
             exit 1
           fi
 
-      - name: Checkout PR head without persisted credentials
+      - name: Checkout trusted main without persisted credentials
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-          ref: ${{ format('refs/pull/{0}/head', inputs.pr_number) }}
+          ref: main
 
-      - name: Verify exact head and audit
+      - name: Verify exact trusted baseline and audit
         env:
           EXPECTED_SHA: ${{ inputs.sha }}
           PR_NUMBER: ${{ inputs.pr_number }}
@@ -53,10 +53,13 @@ jobs:
           set -euo pipefail
           actual="$(git rev-parse HEAD)"
           if [[ -n "$EXPECTED_SHA" && "$actual" != "$EXPECTED_SHA" ]]; then
-            echo "::error::PR head does not match expected SHA"
+            echo "::error::Trusted main commit does not match expected SHA"
             exit 1
           fi
-          printf 'PR %s head: %s\n' "$PR_NUMBER" "$actual" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Trusted baseline main commit: %s\n' "$actual" >> "$GITHUB_STEP_SUMMARY"
+          if [[ -n "$PR_NUMBER" ]]; then
+            printf 'PR %s is context only; no PR source was evaluated.\n' "$PR_NUMBER" >> "$GITHUB_STEP_SUMMARY"
+          fi
           echo 'Automated report only; independent review must be performed by a human reviewer.' >> "$GITHUB_STEP_SUMMARY"
           python3 scripts/validate_repo.py
           if git ls-files | grep -E '(^|/)(\.env|id_rsa|id_ed25519|.*\.pem|.*\.key)$' | grep -v '^\.env\.example$'; then
