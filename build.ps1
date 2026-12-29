@@ -46,10 +46,8 @@ foreach ($f in "run_autodj.py", "app.ico", "version_info.txt", "autodj\__init__.
 if (Select-String -Path "autodj\__init__.py" -Pattern "from \.base" -Quiet) {
   throw "autodj\__init__.py contains the adapters __init__ content (from .base ...); it must only hold __version__"
 }
-# Kill any existing zAutoDJ.exe processes before starting (leftover from previous runs)
-Get-Process -Name $Name -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-Start-Sleep -Milliseconds 500
-# Final check - if still running, it's a different process we can't kill (e.g. another user)
+# Never terminate an existing application by process name. A local build
+# may run alongside a live DJ session; fail closed and let its owner decide.
 if (Get-Process -Name $Name -ErrorAction SilentlyContinue) { throw "$Name.exe is running: close it first (it cannot be rebuilt or signed while open)" }
 
 # ---------- 1. build --------------------------------------------------------------------------------
@@ -179,14 +177,15 @@ if (Test-Path "playlist") {
 }
 
 Step "smoke test"
-& $exe --version
-if ($LASTEXITCODE -ne 0) { throw "the built exe does not start (see the error above)" }
+# The executable is windowed. Wait on exactly the process launched for this
+# smoke test, rather than stopping all processes that share its name.
+$exeFull = (Resolve-Path $exe).Path
+$smoke = Start-Process -FilePath $exeFull -ArgumentList "--version" -PassThru -WindowStyle Hidden
+if (-not $smoke.WaitForExit(120000)) {
+    throw "Smoke test process $($smoke.Id) did not exit within 120 seconds; close that process before rebuilding"
+}
+if ($smoke.ExitCode -ne 0) { throw "the built exe does not start (exit $($smoke.ExitCode))" }
 "tip: run  $exe --check  to verify mpv, yt-dlp, folders and the Camfrog window."
-# Give the OS time to release the file handle after the smoke test process exits
-Start-Sleep -Seconds 8
-# Ensure no lingering processes hold the file
-Get-Process -Name $Name -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-Start-Sleep -Seconds 2
 # Wait for file to be truly unlocked (handles released by OS)
 $handleLocked = $true
 $attempts = 0
@@ -202,11 +201,7 @@ while ($handleLocked -and $attempts -lt 30) {
         Start-Sleep -Milliseconds 500
     }
 }
-if ($handleLocked) {
-    Write-Warning "File $exe may still be locked after $attempts attempts"
-    # Try one more time with a longer wait
-    Start-Sleep -Seconds 10
-}
+if ($handleLocked) { throw "File $exe remains locked after $attempts attempts" }
 
 # ---------- 2. certificate + sign -------------------------------------------------------------------
 if ($NoSign) { "`n(not signed: -NoSign)"; return }
