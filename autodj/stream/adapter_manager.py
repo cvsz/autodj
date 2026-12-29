@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import logging
 import threading
-import time
 from typing import Optional
 
 from ..config import Config
@@ -51,12 +50,16 @@ class AdapterManager:
         auth_manager: Optional[AuthManager] = None,
         probe_store: Optional[ProbeAccountStore] = None,
         login_manager: Optional[ProbeLoginManager] = None,
+        camfrog_reader=None,
+        camfrog_sender=None,
     ) -> None:
         self.config = config
         self.registry = registry
         self.command_callback = command_callback
         self.auth_manager = auth_manager
         self.probe_store = probe_store
+        self._camfrog_reader = camfrog_reader
+        self._camfrog_sender = camfrog_sender
         # Conditional expression binds looser than `or`: the old form dropped an
         # explicitly injected login_manager whenever probe_store was None.
         self.login_manager = login_manager or (
@@ -169,8 +172,8 @@ class AdapterManager:
     def _make_camfrog(
         self, platform_cfg: dict, stream_id: str, probe_account: dict
     ) -> Optional[StreamAdapter]:
-        chat_reader = getattr(self.config, "_ui_reader", None)
-        chat_sender = getattr(self.config, "_ui_sender", None)
+        chat_reader = self._camfrog_reader
+        chat_sender = self._camfrog_sender
         if chat_reader is None or chat_sender is None:
             _LOG.warning("camfrog adapter skipped: UIA reader/sender not configured")
             return None
@@ -241,10 +244,13 @@ class AdapterManager:
                     self._dispatch_message(platform_name, msg)
             except Exception:  # noqa: BLE001, S110
                 _LOG.exception("adapter %s message loop error", platform_name)
-                time.sleep(2.0)
+            # Exhausted generators and exceptions both reconnect with a
+            # cancellable delay, rather than repeatedly polling a dead stream.
+            while not self._stop_event.is_set() and not self._stop_event.wait(2.0):
                 try:
                     adapter.connect()
-                except Exception:  # noqa: BLE001 - retried on the next loop
+                    break
+                except Exception:  # noqa: BLE001 - retry after backoff
                     _LOG.debug("adapter %s reconnect failed", platform_name, exc_info=True)
 
     def _dispatch_message(self, platform_name: str, msg: ChatMessage) -> None:

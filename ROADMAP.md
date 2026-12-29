@@ -3,7 +3,7 @@
 zAutoDJ (formerly AutoDJ) is a music bot for Camfrog rooms: YouTube + local MP3/MP4
 autoplay, `!` commands, now/next announcements, TTS, bilingual EN/TH GUI and chat,
 webhook API, multi-platform streaming, AI `!ai ask`, config hot reload, audit logging.
-Current version: **0.4.3**.
+Current version: **0.5.0**.
 
 ---
 

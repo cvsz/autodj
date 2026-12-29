@@ -1,10 +1,12 @@
-## Unreleased
+## Unreleased (target v0.5.0)
 
 - Harden playback control and per-track ownership; distinguish incomplete playback from genuine completion.
 - Improve configuration validation and recovery when optional state files are malformed or persistence fails.
 - Keep GUI refresh and queue actions responsive and consistent; fail closed when Windows single-instance protection is unavailable.
 - Enforce defensive request validation and report-only CI audits; require valid final artifact signatures before publication.
 - Use provisioned NSIS and fail closed when the compiler is unavailable; verify hosted Windows builds separately.
+
+- Reconcile Core and GitHub changes: keep the verified installer bootstrap and migration protections; restore Camfrog private-message dispatch without room fallback, reconnect on adapter EOF, drain final TikTok messages, use the configured FFmpeg executable, and disable public webhook schemas.
 
 These changes require exact-commit CI, independent review and platform qualification. A signed Git commit does not establish Authenticode, installer or live Camfrog readiness.
 

@@ -98,8 +98,13 @@ def _create_base_app(config: WebhookConfig) -> "FastAPI":
         title="zAutoDJ Webhook API",
         version="1.0.0",
         lifespan=lifespan,
-        docs_url="/webhook/docs" if config.enabled else None,
+        # Docs are intentionally disabled (None): all real endpoints are HMAC
+        # protected, but /webhook/docs would disclose the full API surface to
+        # anyone who can reach the port. Enable only behind an auth gateway if
+        # operator introspection is needed.
+        docs_url=None,
         redoc_url=None,
+        openapi_url=None,
     )
 
     # Store config and engine in app.state for dependency injection

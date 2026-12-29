@@ -10,7 +10,7 @@ from __future__ import annotations
 import importlib
 import io
 import logging
-from types import SimpleNamespace
+import threading
 
 import pytest
 
@@ -53,12 +53,15 @@ def test_safe_print_without_a_console_is_a_no_op(monkeypatch):
 def test_composite_pump_logs_a_crashing_adapter(caplog):
     from autodj.stream.adapters.composite import CompositeStreamAdapter
 
+    stop = threading.Event()
+
     class Boom:
         def messages(self):
+            stop.set()  # stop during the failure; the backoff must be cancellable
             raise RuntimeError("socket closed")
 
     c = CompositeStreamAdapter.__new__(CompositeStreamAdapter)
-    c._stop = SimpleNamespace(is_set=lambda: False)
+    c._stop = stop
     with caplog.at_level(logging.WARNING, logger="autodj.stream"):
         c._pump("youtube", Boom())  # must not raise: the reader thread survives
     assert "adapter youtube message loop stopped" in caplog.text

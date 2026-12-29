@@ -123,6 +123,8 @@ def resolve_log_path(configured: str | None = None) -> Path:
     relative = expanded.replace("\\", "/")
     if relative.lower().startswith("logs/"):
         relative = relative[5:]
+    if not relative:
+        relative = "autodj.log"
     return log_directory() / relative
 
 

@@ -53,12 +53,8 @@ class CamfrogAdapter(StreamAdapter):
                     raise StopIteration
                 msg = next(iterator)
             except StopIteration:
-                # Reader exhausted; try re-priming
-                try:
-                    self._iterator = iter(self._reader.messages())
-                except Exception:
-                    break
-                continue
+                # Let the owning manager reconnect with backoff.
+                return
             except Exception:  # noqa: BLE001
                 time.sleep(0.5)
                 continue
@@ -74,6 +70,7 @@ class CamfrogAdapter(StreamAdapter):
                 stream_id=self.stream_id,
                 is_im=is_im,
                 is_admin=False,
+                event=getattr(msg, "event", ""),
                 timestamp=time.time(),
                 raw={},
             )
@@ -87,10 +84,31 @@ class CamfrogAdapter(StreamAdapter):
         except Exception as exc:  # noqa: BLE001
             raise AdapterError(f"camfrog send failed: {exc}") from exc
 
+    def send_im(self, user: str, text: str) -> bool:
+        """Delegate to the real private-message channel, never room send()."""
+        send = getattr(self._sender, "send_im", None)
+        if not callable(send):
+            return False
+        return send(user, text) is not False
+
     def close(self) -> None:
-        """Disconnect from Camfrog chat."""
-        self._set_state(AdapterState.DISCONNECTED)
-        self._mark_closed()
+        """Release the owned reader/sender once, even if both managers close."""
+        with self._lock:
+            if self._is_closed():
+                return
+            self._mark_closed()
+            self._set_state(AdapterState.DISCONNECTED)
+        targets = (self._reader,) if self._reader is self._sender else (self._reader, self._sender)
+        failure = None
+        for target in targets:
+            close = getattr(target, "close", None)
+            if callable(close):
+                try:
+                    close()
+                except Exception as exc:  # noqa: BLE001 - close every owned adapter
+                    failure = exc
+        if failure is not None:
+            raise AdapterError("Camfrog adapter cleanup failed") from failure
 
     def _is_closed(self) -> bool:
         return self._closed

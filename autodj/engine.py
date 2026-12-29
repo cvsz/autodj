@@ -1728,7 +1728,8 @@ class Engine:
         if visible and visible != text:
             self._remember_sent(visible)
         try:
-            send(user, text)
+            if send(user, text) is False:
+                return False
         except Exception:
             log.exception("Failed to send IM to %s", user)
             return False
