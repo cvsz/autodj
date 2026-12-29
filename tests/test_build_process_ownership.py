@@ -12,9 +12,7 @@ BUILD = Path(__file__).resolve().parents[1] / "build.ps1"
 def test_no_global_process_termination():
     text = BUILD.read_text(encoding="utf-8")
     assert "Stop-Process" not in text
-    assert (
-        'Start-Process -FilePath $exeFull -ArgumentList "--version" -PassThru' in text
-    )
+    assert 'Start-Process -FilePath $exeFull -ArgumentList "--version" -PassThru' in text
     assert "$smoke.WaitForExit(" in text
     assert "$smoke.ExitCode -ne 0" in text
     assert 'throw "File $exe remains locked' in text
