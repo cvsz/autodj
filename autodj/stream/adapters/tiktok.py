@@ -178,9 +178,18 @@ class TikTokAdapter(StreamAdapter):
             for msg in messages:
                 yield msg
             if self._run_thread is not None and not self._run_thread.is_alive():
+                # Comments may arrive while the previous snapshot is yielded.
+                # After the producer exits, drain that final batch too.
+                with self._incoming_lock:
+                    if self._incoming:
+                        continue
                 _LOG.warning("tiktok client thread ended (stream %s)", self.stream_id)
                 return
             time.sleep(0.5)
+
+    @property
+    def delivers(self) -> bool:
+        return False  # the underlying transport cannot send chat comments
 
     def send(self, text: str) -> None:
         """Post *text* as a chat message on TikTok Live.

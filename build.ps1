@@ -359,6 +359,6 @@ if ($v.Status -eq "HashMismatch") {
 "signature: $($v.Status)  $($v.StatusMessage)"
 "signer:    $($v.SignerCertificate.Subject)"
 "timestamp: $($v.TimeStamperCertificate.Subject)"
-"sha256:    $([BitConverter]::ToString(([System.Security.Cryptography.SHA256]::Create().ComputeHash([System.IO.File]::ReadAllBytes($exe)))).Replace('-','').ToLower())"
+"sha256:    $([BitConverter]::ToString(([System.Security.Cryptography.SHA256]::Create().ComputeHash([System.IO.File]::ReadAllBytes($exeFull)))).Replace('-','').ToLower())"
 if ($v.Status -ne "Valid") { Write-Warning "not 'Valid': expected for a self-signed cert on a PC that has not imported autodj-codesign.cer" }
 

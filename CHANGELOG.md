@@ -8,6 +8,8 @@
 
 - Reconcile Core and GitHub changes: keep the verified installer bootstrap and migration protections; restore Camfrog private-message dispatch without room fallback, reconnect on adapter EOF, drain final TikTok messages, use the configured FFmpeg executable, and disable public webhook schemas.
 
+- Independent review: require stream authorization for private commands, remove transport tokens before dispatch, prevent private AI requests from reaching external providers, preserve Camfrog readiness and configuration, and drain the final TikTok batch before reconnecting.
+
 These changes require exact-commit CI, independent review and platform qualification. A signed Git commit does not establish Authenticode, installer or live Camfrog readiness.
 
 ## 0.4.3 — 2026-12-14

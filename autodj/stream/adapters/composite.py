@@ -15,7 +15,7 @@ import queue
 import threading
 from collections.abc import Iterator
 
-from .base import AdapterState, ChatMessage, StreamAdapter
+from .base import AdapterError, AdapterState, ChatMessage, StreamAdapter
 
 _LOG = logging.getLogger("autodj.stream")
 
@@ -89,6 +89,11 @@ class CompositeStreamAdapter(StreamAdapter):
             while not self._stop.wait(2.0):
                 try:
                     adapter.connect()
+                    if self._stop.is_set():
+                        # Shutdown may close the old resource while reconnect
+                        # is still creating its replacement. Close it again.
+                        adapter.close()
+                        return
                     break
                 except Exception:  # noqa: BLE001
                     _LOG.debug("adapter %s reconnect failed", platform, exc_info=True)
@@ -105,14 +110,38 @@ class CompositeStreamAdapter(StreamAdapter):
                 break
             yield msg
 
+    @property
+    def delivers(self) -> bool:
+        return any(bool(getattr(adapter, "delivers", True)) for adapter in self._adapters.values())
+
+    @property
+    def room_ready(self) -> bool:
+        if "camfrog" in self._adapters:
+            return bool(getattr(self._adapters["camfrog"], "room_ready", True))
+        return any(
+            bool(getattr(adapter, "room_ready", True)) for adapter in self._adapters.values()
+        )
+
+    def apply_config(self, cfg) -> None:
+        for adapter in self._adapters.values():
+            apply = getattr(adapter, "apply_config", None)
+            if callable(apply):
+                apply(cfg)
+
     def send(self, text: str) -> None:
         """Send *text* to all connected platforms."""
+        delivered = False
         for _name, adapter in self._adapters.items():
+            if not getattr(adapter, "delivers", True):
+                continue
             try:
                 adapter.send(text)
+                delivered = True
             except Exception:  # noqa: BLE001, S110
                 # One platform failing must not block the others
                 _LOG.exception("send to %s failed", _name)
+        if not delivered:
+            raise AdapterError("no platform accepted the message")
 
     def send_im(self, user: str, text: str) -> bool:
         """Send *text* as a private IM to *user* on the Camfrog adapter.

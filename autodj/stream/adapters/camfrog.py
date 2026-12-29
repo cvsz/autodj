@@ -75,10 +75,25 @@ class CamfrogAdapter(StreamAdapter):
                 raw={},
             )
 
+    @property
+    def delivers(self) -> bool:
+        return self._sender is not None and bool(getattr(self._sender, "delivers", True))
+
+    @property
+    def room_ready(self) -> bool:
+        return self._sender is not None and bool(getattr(self._sender, "room_ready", True))
+
+    def apply_config(self, cfg) -> None:
+        targets = (self._reader,) if self._reader is self._sender else (self._reader, self._sender)
+        for target in targets:
+            apply = getattr(target, "apply_config", None)
+            if callable(apply):
+                apply(cfg)
+
     def send(self, text: str) -> None:
         """Send *text* into the Camfrog room via UIA."""
-        if self._sender is None:
-            raise AdapterError("camfrog sender not available")
+        if not self.delivers or not self.room_ready:
+            raise AdapterError("camfrog sender or room not available")
         try:
             self._sender.send(text)
         except Exception as exc:  # noqa: BLE001

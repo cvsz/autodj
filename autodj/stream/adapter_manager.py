@@ -14,7 +14,9 @@ stream-scoped auth - adapted to Python.
 from __future__ import annotations
 
 import logging
+import re
 import threading
+from dataclasses import replace
 from typing import Optional
 
 from ..config import Config
@@ -249,6 +251,11 @@ class AdapterManager:
             while not self._stop_event.is_set() and not self._stop_event.wait(2.0):
                 try:
                     adapter.connect()
+                    if self._stop_event.is_set():
+                        # Shutdown may close the old resource while reconnect
+                        # is still creating its replacement. Close it again.
+                        adapter.close()
+                        return
                     break
                 except Exception:  # noqa: BLE001 - retry after backoff
                     _LOG.debug("adapter %s reconnect failed", platform_name, exc_info=True)
@@ -261,33 +268,35 @@ class AdapterManager:
         # Match on the stripped text: Router.handle() strips before parsing, so
         # "  !play ..." would otherwise skip this check and still execute.
         prefix = self.config.prefix or "!"
-        if msg.text.strip().startswith(prefix):
+        # Router also accepts unprefixed private commands.
+        if msg.text.strip().startswith(prefix) or (msg.is_im and msg.text.strip()):
             if self.auth_manager is not None:
                 # Extract a token from the message if present: "!play song token=xxx"
                 token = self._extract_token(msg.text)
                 ip = getattr(msg, "raw", {}).get("ip", "")
                 if not authorize(self.auth_manager, token, "publish", stream_id, ip):
                     adapter = self._adapters.get(platform_name)
-                    if adapter is not None:
+                    if adapter is not None and not msg.is_im:
                         try:
                             adapter.send("❌ Not authorized to request songs on this stream.")
                         except Exception:  # noqa: BLE001
                             _LOG.debug("adapter %s: refusal not sent", platform_name, exc_info=True)
                     return
+                # An authorization token is transport metadata, not a song
+                # query, plugin argument, chat log, or AI prompt.
+                msg = replace(msg, text=re.sub(r"(?<!\S)token=\S*", "", msg.text).strip())
 
         # Forward to AutoDJ's command router
         try:
             self.command_callback(msg)
         except Exception:  # noqa: BLE001, S110
-            _LOG.exception("command callback failed for %r", msg.text)
+            _LOG.exception("command callback failed for platform %s", platform_name)
 
     @staticmethod
     def _extract_token(text: str) -> str:
         """Extract an optional token=xxx from a message."""
-        for part in text.split():
-            if part.startswith("token="):
-                return part[len("token=") :]
-        return ""
+        tokens = [part[len("token=") :] for part in text.split() if part.startswith("token=")]
+        return tokens[0] if len(tokens) == 1 else ""
 
     # ------------------------------------------------------------------
     # Outbound
