@@ -2,7 +2,7 @@
 # Security-sensitive paths require independent review (policedbc) — never self-approved.
 
 # Default owner for all files
-* @cvsz
+* @cvsz @arin-z
 
 # Security-sensitive configuration — independent review required
 /.github/ @cvsz @policedbc
@@ -17,7 +17,7 @@
 /build.ps1 @cvsz @policedbc
 
 # Application code — owner review
-/autodj/ @cvsz
+/autodj/ @cvsz @arin-z
 
 # Configuration
 /config.example.toml @cvsz @policedbc
